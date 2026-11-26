@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>Blockbound</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0b1020; overflow: hidden; }
+      #game { position: fixed; inset: 0; }
+      canvas { display: block; image-rendering: pixelated; }
+      #debug {
+        position: fixed; left: 12px; margin: 0; padding: 6px 10px; border-radius: 6px;
+        font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: #f4f7ff; background: rgba(11, 16, 32, 0.72); pointer-events: none; user-select: none;
+      }
+      #debug { top: 44px; display: none; white-space: pre; }
+      /* Phones held upright: the game needs the width. */
+      #rotate {
+        position: fixed; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center;
+        padding: 24px; text-align: center; background: #0b1020; color: #f4f7ff;
+        font: 700 18px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 1px;
+      }
+      @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
+    </style>
+  </head>
+  <body>
+    <div id="game"></div>
+    <pre id="debug"></pre>
+    <div id="rotate">TURN YOUR PHONE SIDEWAYS TO PLAY</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

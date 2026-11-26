@@ -3,3 +3,5 @@ dist
 HANDOFF.md
 .claude
 .DS_Store
+.vercel
+.env*

@@ -16,6 +16,11 @@
 
 ### How to Run
 
+**Play online**
+- https://blockbound-beryl.vercel.app/ (nothing to install; works in any modern browser)
+
+To run it on your own computer instead:
+
 **Prerequisites**
 - [Node.js](https://nodejs.org/) 22.12 or newer (built and tested on Node 24), which includes npm.
 - Git.
@@ -24,11 +29,11 @@
 **Installation**
 
 ```bash
-git clone https://github.com/tanmaykapoor5/NY_The_Exchange.git
+git clone https://github.com/tanmaykapoor5/NY_THE_EXCHANGES-.git
 ```
 
 ```bash
-cd NY_The_Exchange
+cd NY_THE_EXCHANGES-
 ```
 
 ```bash

@@ -11,6 +11,7 @@ const MINE = ['KeyE'];
 const SLOT_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'];
 const PLACE = ['KeyQ', 'KeyV'];
 const FIRE = ['KeyF', 'KeyL'];
+const BOMB = ['KeyB'];
 
 /** One-off presses, read with `take`. */
 export type Press = 'retry' | 'debug' | 'help' | 'pause' | 'up' | 'down' | 'left' | 'right' | 'confirm' | 'mute' | 'any' | 'blur' | 'craft' | 'cycle' | 'guide' | 'wardrobe';
@@ -39,7 +40,7 @@ const PRESS_KEYS: Record<string, Press[]> = {
   Space: ['confirm'],
 };
 
-const GAME_KEYS = new Set([...LEFT, ...RIGHT, ...UP, ...DOWN, ...JUMP, ...RUN, ...MINE, ...PLACE, ...FIRE, ...SLOT_KEYS, ...Object.keys(PRESS_KEYS)]);
+const GAME_KEYS = new Set([...LEFT, ...RIGHT, ...UP, ...DOWN, ...JUMP, ...RUN, ...MINE, ...PLACE, ...FIRE, ...BOMB, ...SLOT_KEYS, ...Object.keys(PRESS_KEYS)]);
 
 const STICK_DEADZONE = 0.35;
 /** The mouse stops steering the build cursor this long after it last moved. */
@@ -268,10 +269,12 @@ export class InputReader {
       jump: this.any(JUMP) || b(0),
       jumpPressed: this.jumpLatch,
       mine: this.any(MINE) || this.mouseMine || b(5) || b(7),
-      place: this.any(PLACE) || this.mousePlace || b(4) || b(6) || b(1),
+      place: this.any(PLACE) || this.mousePlace || b(4) || b(1),
       aim,
       fire: this.any(FIRE) || b(3),
       select: this.pendingSelect,
+      // The left trigger throws a bomb.
+      bomb: this.any(BOMB) || b(6),
     };
     this.jumpLatch = false;
     this.pendingSelect = null;

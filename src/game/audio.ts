@@ -52,7 +52,13 @@ export type SfxName =
   | 'hurry'
   | 'craft'
   | 'night'
-  | 'thunder';
+  | 'thunder'
+  | 'slash'
+  | 'throw'
+  | 'unearth'
+  | 'treasure'
+  | 'warn'
+  | 'whoosh';
 
 export type SongName = 'greenway' | 'hollow' | 'ridge' | 'keep' | 'warden';
 
@@ -514,6 +520,26 @@ class AudioEngine {
       case 'slam':
         this.noise(0.4, 0.5, 'lowpass', 400, 70);
         this.tone('sine', 80, 35, 0.4, 0.5);
+        break;
+      case 'slash':
+        this.noise(0.09, 0.3, 'highpass', 2600, 5200);
+        this.tone('triangle', 900, 300, 0.08, 0.12);
+        break;
+      case 'throw':
+        this.tone('sine', 300, 520, 0.12, 0.12);
+        break;
+      case 'unearth':
+        this.tone('triangle', 660, 990, 0.1, 0.14);
+        this.tone('triangle', 990, 1320, 0.12, 0.12, 0.08);
+        break;
+      case 'treasure':
+        this.tune('G5 C6 E6 G6 C7 -', 0.06, 0.15);
+        break;
+      case 'warn':
+        this.tone('square', 420, 560, 0.16, 0.1);
+        break;
+      case 'whoosh':
+        this.noise(0.18, 0.24, 'bandpass', 900, 2400);
         break;
       case 'kick':
         this.tone('square', 240, 520, 0.07, 0.2);

@@ -17,12 +17,13 @@ export const Tile = {
   SPIKE: 13, // not solid; hurts on touch
   LAVA: 14, // not solid; deadly
   TNT: 15, // solid; explodes a moment after fire touches it
+  ORE: 16, // glinting rock; something is buried in it, found by mining it
 } as const;
 export type TileId = (typeof Tile)[keyof typeof Tile];
 
-const TILE_COUNT = 16;
+const TILE_COUNT = 17;
 const SOLID = new Uint8Array(TILE_COUNT);
-for (const id of [Tile.GROUND, Tile.BRICK, Tile.BLOCK, Tile.SOIL, Tile.STONE, Tile.CRATE, Tile.PRIZE, Tile.USED, Tile.PIPE, Tile.PIPE_H, Tile.TNT]) {
+for (const id of [Tile.GROUND, Tile.BRICK, Tile.BLOCK, Tile.SOIL, Tile.STONE, Tile.CRATE, Tile.PRIZE, Tile.USED, Tile.PIPE, Tile.PIPE_H, Tile.TNT, Tile.ORE]) {
   SOLID[id] = 1;
 }
 
@@ -33,6 +34,7 @@ MINE_FRAMES[Tile.TNT] = 10;
 MINE_FRAMES[Tile.SOIL] = 12;
 MINE_FRAMES[Tile.BRICK] = 22;
 MINE_FRAMES[Tile.STONE] = 36;
+MINE_FRAMES[Tile.ORE] = 20;
 
 export function isSolidId(id: number): boolean {
   return SOLID[id] === 1;

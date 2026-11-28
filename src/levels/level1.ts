@@ -48,8 +48,11 @@ export function buildLevel1(): Level {
 
   // --- 3. The soil gate: it must be mined through.
   b.checkpoint(24, G);
-  b.hint(24, 30, 'HOLD E: MINE');
+  b.hint(24, 26, 'HOLD E: MINE');
   b.rect(26, G - 1, 1, 1, Tile.SOIL); // a single block to try it on
+  // Glinting ore: mine it for what is buried inside. This one holds a sword.
+  b.bury('sword', 27, G - 1);
+  b.hint(27, 30, 'GLINTING ORE HIDES A PRIZE. DIG IT');
   b.rect(29, G - 6, 2, 6, Tile.SOIL);
   b.rect(28, G - 8, 4, 2, Tile.BLOCK); // a roof so the gate cannot be jumped
   b.prize(33, G - 4, 'blocks', 8);
@@ -100,6 +103,9 @@ export function buildLevel1(): Level {
   land(108, W - 1); // pit at 96-107
   b.rect(96, 17, 12, 1, Tile.LAVA); // with lava at the bottom
   b.checkpoint(110, G);
+  // More ore, with bombs in it, just before a hill of stone to try them on.
+  b.bury('bombs', 111, G - 1);
+  b.hint(109, 112, 'B: THROW A BOMB. IT BREAKS STONE');
 
   // --- 9. Everything together.
   b.prize(113, G - 3, 'flower', 1);
@@ -114,7 +120,10 @@ export function buildLevel1(): Level {
   b.rect(133, G - 5, 3, 1, Tile.PLATFORM);
   b.enemy('archer', 134, G - 5);
   b.coins(133, G - 6, 3);
-  b.scenery('bush', 138, G).scenery('torch', 142, G);
+  b.scenery('bush', 138, G).scenery('torch', 144, G);
+  // The clever one guards the way to the flag.
+  b.enemy('stalker', 141, G);
+  b.hint(136, 144, 'A STALKER. IT DODGES. CATCH IT BUSY');
 
   // --- 10. The last climb and the flag.
   b.stairs(146, G - 1, 6, 1);

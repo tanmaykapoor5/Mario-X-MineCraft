@@ -194,6 +194,56 @@ test('Level 1 shows every mob, power-up and core tool in its opening stretch', (
   assert.ok(first('chaser') < first('exploder') && first('exploder') < first('archer'));
 });
 
+test('Level 1 also shows digging for a prize, and the clever mob before the flag', () => {
+  const level = buildLevel1();
+  const g = level.grid;
+  const sword = level.pickups.find((k) => k.kind === 'sword');
+  assert.ok(sword?.buried && sword.tx < 90, 'a sword is buried early');
+  assert.equal(g.get(sword!.tx, sword!.ty), Tile.ORE, 'in ore that shows it is worth digging');
+  assert.ok(level.pickups.some((k) => k.kind === 'bombs' && k.buried), 'bombs are buried too');
+  assert.ok(level.hints.some((h) => /ORE/.test(h.text)) && level.hints.some((h) => /BOMB/.test(h.text)), 'with tips for both');
+  const stalker = level.enemies.find((e) => e.kind === 'stalker');
+  assert.ok(stalker && stalker.tx < level.flag!.tx, 'a stalker stands before the flag');
+  // It comes after the three mobs of the opening, not among them.
+  assert.ok(stalker!.tx > 90);
+});
+
+test('Level 2 has a tunnel down to the Underdeep, with treasure buried along it and a way back up', () => {
+  const level = buildLevel2();
+  const g = level.grid;
+  const deep = level.areas.findIndex((a) => a.name === 'The Underdeep');
+  assert.ok(deep > 0);
+  const inside = (tx: number, ty: number): boolean => areaOf(level, tx, ty) === deep;
+  const pipe = (id: string) => level.pipes.find((p) => p.id === id)!;
+  assert.equal(pipe('deep-down').enter, 'down');
+  assert.equal(pipe('deep-down').to, 'deep-in');
+  assert.equal(areaOf(level, pipe('deep-down').tx, pipe('deep-down').ty - 1), 0, 'the tunnel starts on the ridge');
+  assert.ok(inside(pipe('deep-in').tx, pipe('deep-in').ty - 1), 'and comes out in the Underdeep');
+  assert.equal(pipe('deep-exit').to, 'deep-up');
+  assert.equal(areaOf(level, pipe('deep-up').tx, pipe('deep-up').ty - 1), 0, 'the way out returns to the ridge');
+  assert.ok(Math.abs(pipe('deep-up').tx - pipe('deep-down').tx) <= 6, 'beside where it went in: a detour, not a short cut');
+
+  const treasure = level.pickups.filter((k) => k.kind === 'treasure');
+  assert.equal(treasure.length, 5);
+  for (const k of treasure) {
+    assert.ok(inside(k.tx, k.ty), `treasure at ${k.tx},${k.ty} is in the Underdeep`);
+    if (k.buried) assert.equal(g.get(k.tx, k.ty), Tile.STONE, 'buried in plain stone, for the compass to find');
+    else assert.equal(g.get(k.tx, k.ty), Tile.EMPTY);
+  }
+  assert.ok(treasure.filter((k) => k.buried).length >= 3, 'most of it has to be dug for');
+  for (const k of level.pickups.filter((q) => q.buried)) {
+    assert.ok(mineFrames(g.get(k.tx, k.ty)) > 0, `${k.kind} at ${k.tx},${k.ty} is in something that can be mined`);
+  }
+  const stalkers = level.enemies.filter((e) => e.kind === 'stalker');
+  assert.ok(stalkers.length >= 2 && stalkers.every((e) => inside(e.tx, e.ty - 1)), 'the stalkers live down there');
+  // Checkpoints only advance in the order listed, so the one underground
+  // must be listed where it comes on the way: after the tunnel, before the next on the ridge.
+  const order = level.checkpoints.map((c) => (inside(c.tx, c.ty - 1) ? 'deep' : c.tx));
+  const at = order.indexOf('deep');
+  assert.ok(at > 0 && at < order.length - 1, `the underground checkpoint is listed mid-way (${order.join(', ')})`);
+  assert.ok((order[at - 1] as number) < pipe('deep-down').tx && (order[at + 1] as number) > pipe('deep-up').tx);
+});
+
 for (const [name, build] of LEVELS) {
   test(`${name}: the lodge past the flag has clear, level ground to stand on`, () => {
     const level = build();

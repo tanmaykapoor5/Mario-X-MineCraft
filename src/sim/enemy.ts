@@ -8,7 +8,7 @@ import { Tile, type Grid } from './grid.ts';
 //    Getting away or breaking its line of sight puts the fuse out.
 //  - archer: keeps its distance and fires arcing arrows that blocks stop.
 
-export type EnemyKind = 'chaser' | 'exploder' | 'archer' | 'boss' | 'beetle';
+export type EnemyKind = 'chaser' | 'exploder' | 'archer' | 'boss' | 'beetle' | 'stalker';
 export type EnemyState =
   | 'patrol'
   | 'chase'
@@ -24,7 +24,10 @@ export type EnemyState =
   | 'slam'
   | 'leap'
   | 'shell'
-  | 'slide';
+  | 'slide'
+  | 'stalk'
+  | 'lunge'
+  | 'recover';
 
 export interface Enemy extends Body {
   id: number;
@@ -63,6 +66,9 @@ export interface Enemy extends Body {
   phaseSeen: number;
   /** Boss: it has been hurt, so it comes for the player however far away they are. */
   provoked: boolean;
+  /** Stalker: frames until it can dodge a shot again, and whether it is in the air from a dodge. */
+  dodge: number;
+  dodging: boolean;
 }
 
 /** A bomb lobbed by the boss. It bursts on the first thing it touches. */
@@ -72,6 +78,8 @@ export interface Bomb {
   vx: number;
   vy: number;
   alive: boolean;
+  /** Thrown by the player: it passes the player by and bursts on mobs and walls. */
+  thrown?: boolean;
 }
 
 export interface EnemyDef {
@@ -106,7 +114,10 @@ export type EnemyEvent =
   | { type: 'boss-phase'; phase: 2 | 3; x: number; y: number }
   | { type: 'boss-throw'; x: number; y: number }
   | { type: 'boss-charge' }
-  | { type: 'boss-stun'; x: number; y: number };
+  | { type: 'boss-stun'; x: number; y: number }
+  | { type: 'stalker-windup'; id: number }
+  | { type: 'stalker-lunge'; id: number }
+  | { type: 'stalker-dodge'; x: number; y: number };
 
 // ------------------------------------------------------------ tuning
 
@@ -204,7 +215,7 @@ export function createEnemy(def: EnemyDef): Enemy {
     facing: def.facing ?? -1,
     state: 'patrol',
     timer: 0,
-    hp: boss ? BOSS_HP : def.kind === 'chaser' ? CHASER_HP : 1,
+    hp: boss ? BOSS_HP : def.kind === 'chaser' ? CHASER_HP : def.kind === 'stalker' ? STALKER_HP : 1,
     alive: true,
     fuse: -1,
     fuseLocked: false,
@@ -218,6 +229,8 @@ export function createEnemy(def: EnemyDef): Enemy {
     attacks: 0,
     phaseSeen: 1,
     provoked: false,
+    dodge: 0,
+    dodging: false,
   };
 }
 
@@ -235,6 +248,12 @@ export interface Target {
   sight?: number;
   /** True on a frame when rain keeps a lit fuse from burning down. */
   wet?: boolean;
+  /** Which way the player faces, and whether they are in the air and how fast they fall. The stalker reads these. */
+  facing?: 1 | -1;
+  airborne?: boolean;
+  vy?: number;
+  /** The player's shots in flight, which the stalker tries to jump. */
+  shots?: ReadonlyArray<{ x: number; y: number; vx: number; size: number }>;
 }
 
 interface Ctx {
@@ -667,6 +686,152 @@ function stepBeetle(e: Enemy, ctx: Ctx): void {
   }
 }
 
+// The stalker is the clever one. It does not rush in like the zombie: it
+// keeps its distance and waits for an opening, and it knows the player's
+// three usual answers.
+//   Shoot it     and it jumps the shot (but cannot jump again at once).
+//   Jump on it   and it steps out from under (unless it is busy attacking).
+//   Turn away    and it crouches, then lunges across the gap.
+// So it is beaten by making it commit: a second shot right after the first,
+// a stomp or a sword while it crouches or recovers from a lunge, or a bomb.
+export const STALKER_HP = 3;
+const STALKER_SIGHT_X = 12 * TILE;
+const STALKER_SIGHT_Y = 6 * TILE;
+const STALKER_PATROL_SPEED = 0.45;
+const STALKER_SPEED = 1.05;
+const STALKER_BACK_SPEED = 1.15;
+/** It tries to stay between these two distances from the player. */
+export const STALKER_NEAR = 3 * TILE;
+export const STALKER_FAR = 4.5 * TILE;
+/** The crouch that warns of a lunge, the lunge itself, and the pause after it. */
+export const STALKER_WINDUP = 24;
+const STALKER_LUNGE_SPEED = 3.1;
+export const STALKER_LUNGE_FRAMES = 34;
+export const STALKER_RECOVER = 42;
+const STALKER_LUNGE_COOLDOWN = 110;
+/** It lunges anyway after watching this long. */
+const STALKER_PATIENCE = 170;
+/** A shot is jumped when it comes this close; then no more jumps for a while. */
+const STALKER_DODGE_RANGE = 46;
+const STALKER_DODGE_JUMP = 4.4;
+export const STALKER_DODGE_COOLDOWN = 85;
+const STALKER_SIDESTEP = 1.7;
+/** Frames it reels back after a hit that did not finish it. */
+export const STALKER_REEL = 26;
+
+function stepStalker(e: Enemy, ctx: Ctx): void {
+  const t = ctx.target;
+  const grid = ctx.grid;
+  if (e.cooldown > 0) e.cooldown--;
+  if (e.dodge > 0) e.dodge--;
+  const dx = centreX(t) - centreX(e);
+  const dist = Math.abs(dx);
+  // Each keeps a slightly different distance, so two of them never stand as one.
+  const spread = (e.id % 3) * 9;
+  const near_ = STALKER_NEAR + spread;
+  const far_ = STALKER_FAR + spread;
+
+  // Committed to an attack, or reeling: it sees these through, which is when it can be caught.
+  if (e.state === 'windup') {
+    e.vx = 0;
+    if (e.timer >= STALKER_WINDUP) {
+      setState(e, 'lunge');
+      ctx.events.push({ type: 'stalker-lunge', id: e.id });
+    }
+    return;
+  }
+  if (e.state === 'lunge') {
+    const stop = e.timer >= STALKER_LUNGE_FRAMES || wallAhead(e, grid, e.facing) || (e.onGround && ledgeAhead(e, grid, e.facing));
+    if (stop) {
+      e.vx = 0;
+      e.cooldown = STALKER_LUNGE_COOLDOWN;
+      setState(e, 'recover');
+    } else {
+      e.vx = e.facing * STALKER_LUNGE_SPEED;
+    }
+    return;
+  }
+  if (e.state === 'recover') {
+    e.vx = 0;
+    if (e.timer >= STALKER_RECOVER) setState(e, 'stalk');
+    return;
+  }
+  if (e.state === 'hurt') {
+    const back: 1 | -1 = e.facing > 0 ? -1 : 1;
+    e.vx = e.onGround && !wallAhead(e, grid, back) && !ledgeAhead(e, grid, back) ? back * STALKER_BACK_SPEED : 0;
+    if (e.timer >= STALKER_REEL) {
+      e.cooldown = Math.max(e.cooldown, 40);
+      setState(e, 'stalk');
+    }
+    return;
+  }
+
+  const far = t.sight ?? 1;
+  const sees = t.visible && dist < STALKER_SIGHT_X * far && Math.abs(centreY(t) - centreY(e)) < STALKER_SIGHT_Y;
+  if (!sees) {
+    setState(e, 'patrol');
+    patrol(e, grid, STALKER_PATROL_SPEED * t.pace);
+    return;
+  }
+  setState(e, 'stalk');
+  if (!e.onGround) {
+    // Over a step it is climbing to reach the player, it keeps going forward
+    // (a wall stops it dead otherwise, and it would hop on the spot). A jump
+    // made to dodge a shot stays where it is.
+    if (dist > far_ && !e.dodging) pursue(e, ctx, STALKER_SPEED * t.pace, { highJump: true, leap: true });
+    return;
+  }
+  e.dodging = false;
+  if (dist > 3) e.facing = dx > 0 ? 1 : -1;
+  const toward = e.facing;
+  const away: 1 | -1 = toward > 0 ? -1 : 1;
+  const cornered = wallAhead(e, grid, away) || ledgeAhead(e, grid, away);
+
+  // A shot coming at it: jump it.
+  if (e.dodge === 0 && t.shots) {
+    const cx = centreX(e);
+    for (const s of t.shots) {
+      const coming = s.vx > 0 ? s.x < cx : s.x > cx;
+      const level = s.y + s.size > e.y && s.y < e.y + e.h;
+      if (coming && level && Math.abs(s.x - cx) < STALKER_DODGE_RANGE) {
+        e.vy = -STALKER_DODGE_JUMP;
+        e.onGround = false;
+        e.vx = 0;
+        e.dodge = STALKER_DODGE_COOLDOWN;
+        e.dodging = true;
+        ctx.events.push({ type: 'stalker-dodge', x: cx, y: e.y });
+        return;
+      }
+    }
+  }
+
+  // The player dropping on it from above: step out from under.
+  const overhead = t.airborne === true && (t.vy ?? 0) >= -1 && t.y + t.h < e.y + 4 && dist < 2 * TILE;
+  if (overhead) {
+    e.vx = cornered ? toward * STALKER_SIDESTEP : away * STALKER_SIDESTEP;
+    return;
+  }
+
+  // The opening: the player looks away, or it has waited long enough, or it has no room left to back into.
+  const sameFloor = Math.abs(t.y + t.h - (e.y + e.h)) < 1.5 * TILE;
+  const lookingAway = t.facing !== undefined && t.facing === toward;
+  // It only goes for a player it can see: never a lunge into solid rock.
+  if (e.cooldown === 0 && sameFloor && dist < far_ + TILE && canSee(e, t, grid) && (lookingAway || e.timer > STALKER_PATIENCE || (cornered && dist < near_))) {
+    setState(e, 'windup');
+    e.vx = 0;
+    ctx.events.push({ type: 'stalker-windup', id: e.id });
+    return;
+  }
+
+  if (dist > far_) {
+    pursue(e, ctx, STALKER_SPEED * t.pace, { highJump: true, leap: true });
+  } else if (dist < near_ && !cornered) {
+    e.vx = away * STALKER_BACK_SPEED * t.pace;
+  } else {
+    e.vx = 0;
+  }
+}
+
 /** Advance one mob by one step. */
 export function stepEnemy(e: Enemy, grid: Grid, target: Target, arrows: Arrow[], bombs: Bomb[], events: EnemyEvent[]): void {
   if (!e.alive) return;
@@ -689,6 +854,7 @@ export function stepEnemy(e: Enemy, grid: Grid, target: Target, arrows: Arrow[],
   }
   if (e.kind === 'chaser') stepChaser(e, ctx);
   else if (e.kind === 'exploder') stepExploder(e, ctx);
+  else if (e.kind === 'stalker') stepStalker(e, ctx);
   else stepArcher(e, ctx);
   moveBody(e, grid, ENEMY_GRAVITY, ENEMY_MAX_FALL);
 }

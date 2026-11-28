@@ -52,7 +52,7 @@ Then open http://localhost:5173 in your browser. Press Space on the title screen
 
 | Command | What it does |
 |---|---|
-| `npm test` | Run the 215 automated tests (no browser needed; needs Node 22.18 or newer) |
+| `npm test` | Run the 249 automated tests (no browser needed; needs Node 22.18 or newer) |
 | `npm run build` | Type-check and build a static copy into `dist/` |
 | `npm run preview` | Serve the built copy at http://localhost:4173 |
 
@@ -92,9 +92,10 @@ Level 1 opens with a guided tour, so that someone with only a couple of minutes 
 | Jump (hold for higher) | Space, Z or K | A |
 | Run | Shift, X or J | X |
 | Mine (hold) | E, or left click | RB / RT |
-| Build | Q or V, or right click | LB / LT / B |
+| Build | Q or V, or right click | LB / B |
+| Throw a bomb | B | LT |
 | Aim with keys | Up or Down while mining or building | D-pad or stick |
-| Fire the flame gun | F or L | Y |
+| Fire the flame gun, or swing the sword at a mob in reach | F or L | Y |
 | Enter a tube | Down (on top of it), or walk into a side tube | Down |
 | Drop through a plank | Down + Jump | Down + A |
 | Retry from checkpoint (costs a life) | R | Select |
@@ -105,7 +106,7 @@ Level 1 opens with a guided tour, so that someone with only a couple of minutes 
 | Crafting menu | C | Right stick click |
 | Debug readout | F3 or ` | |
 
-With the mouse, point at any tile within reach. With the keys, the target is the tile ahead; hold Up for the tile above, or Down for the tile below. Down + Build on the ground extends the floor ahead (a bridge); in the air it builds under your feet (a pillar).
+With the mouse, point at any tile within reach. With the keys, the target is the tile ahead; hold Up for the first block overhead (keep holding to dig a shaft upward, as far as you can reach), or Down for the tile below. Down + Build on the ground extends the floor ahead (a bridge); in the air it builds under your feet (a pillar).
 
 On a phone or tablet, on-screen buttons appear instead. The game pauses itself if the window loses focus.
 
@@ -129,12 +130,34 @@ From the block-building classic: you keep what you mine and choose what to place
 - Spikes hurt like a mob does. Lava ends the attempt at once, and takes mobs that wade in too. A lava pit can be bridged.
 - You have three hearts. A hit costs one and knocks you back, with a moment of safety after. Losing the last heart costs a life.
 
+## Digging for prizes: ore, the sword and bombs
+
+Some blocks are **ore**: dark rock shot through with gold. Mine one (or blast it) and what was buried inside comes out. Ore itself is not a building block.
+
+| Found in ore | What it is |
+|---|---|
+| Sword | Twelve swings (up to 24 held). With a mob within reach in front of you, Fire swings the sword instead of shooting: it cuts down any common mob in one stroke, cuts down a Keg before it can go off (it leaves its powder), and takes two points off the boss. With nothing in reach, Fire shoots as usual, and no swing is used up |
+| Bombs | Three at a time (up to 9 held). B lobs one about six tiles. It bursts on the first wall or mob it meets, breaks soil, stone, brick and crates, beats the common mobs near it, and takes two points off the boss. It hurts the thrower only at very close range, so do not throw one at a wall you are standing against |
+| Other things | Ore can hold any power-up. In the Underdeep some holds a flower or an inferno gun |
+
+Level 1 has ore with a sword just before the soil gate, and ore with bombs just before the hill of stone. Swings and bombs held are shown beside the hotbar, and are given back up with a lost life, like everything else since the last checkpoint.
+
+## The Underdeep and its treasure
+
+On the ridge in Level 2, a second tube is a tunnel down to **the Underdeep**: a long, hard expedition under the whole level. It is a detour, not a short cut. The way out brings you back up beside the tunnel you went down.
+
+Down there, in order: ore with a sword, the first Stalker, ore with bombs, a curtain of stone under steel, two lava pits and a lava lake crossed by a ferry and an island, a gallery of spikes with a Keg in it, solid rock with a soft seam to tunnel through, a den of two Stalkers and a Zombie, and the hoard behind a stone door. There is one checkpoint, after the lake, and another on the ridge where the way out surfaces.
+
+**Treasure.** Five chests are down there. Four are buried in plain stone, where nothing shows; the fifth is the hoard. A **compass** under the clock shows how many have been found, an arrow to the nearest one left, and how many tiles away it is. Within two tiles it says DIG HERE. Two of the buried chests are in the rock overhead: hold Up and Mine to dig a shaft straight up, then jump for the chest. Each chest is worth 20 coins and 1,000 points, and finding all five pays 50 coins more. Those coins count toward extra lives and, once the level is cleared, toward the wardrobe. Treasure taken since the last checkpoint is given back up with a lost life.
+
+Level 2's clock is eight minutes, to leave time for the trip.
+
 ## The wardrobe
 
 Press O on the title screen (or tap the line in the top right corner) for the wardrobe, where coins buy a new appearance for the hero.
 
 - **Coins.** The coins picked up in a level go to a bank when the level is cleared; the Level Clear screen says how many. Coins from a level that is not finished are not banked, so losing lives on purpose earns nothing. The bank is separate from the coin counter in play, which still earns extra lives.
-- **Four things to change,** each with a free one to start: 6 outfits (the colours of the clothes), 7 hats (cap, miner helmet, straw hat, hood, bowler, wizard hat, crown), 4 armours (none, leather, iron plate, gold plate) and 7 looks (skin and hair). Prices run from 10 to 90 coins, 645 for everything; one play of all three levels holds about 140 coins, so the cheap things come after a level and the dearest after a full play or two. The title screen shows how many coins are waiting.
+- **Four things to change,** each with a free one to start: 6 outfits (the colours of the clothes), 7 hats (cap, miner helmet, straw hat, hood, bowler, wizard hat, crown), 4 armours (none, leather, iron plate, gold plate) and 7 looks (skin and hair). Prices run from 10 to 90 coins, 645 for everything; one play of all three levels holds about 180 coins, and the Underdeep's treasure adds 150 more, so the cheap things come after a level and the dearest after a full play or two. The title screen shows how many coins are waiting.
 - **Trying on.** Up and Down choose a row, Left and Right step through it, and the hero on the left wears whatever is showing, bought or not. Space buys the item if it is not owned and puts it on. Esc goes back.
 - **Kept between visits** in the browser (`localStorage`, key `blockbound-wardrobe`). A missing or damaged save gives a fresh wardrobe. If the browser's storage is blocked or full, the wardrobe is held in memory until the page is closed.
 - **For show only.** Nothing bought changes the rules: armour does not protect.
@@ -157,7 +180,7 @@ Fog was tried and taken out, because it did not look good. Its rule (mobs seeing
 
 ## The guide
 
-Press G on the title screen (or tap the line in the top right corner) for the guide: one page for each of the 15 mobs, power-ups, weapons, drops and tools, with its name, what it does, how to deal with it, and a small looping demo. Left and Right turn the page, a tap on an icon in the strip jumps to it, and Esc or G goes back. The words live in `src/game/guide.ts` and the page and demos in `src/game/GuideScene.ts`. A test fails if a mob or pickup used in a level has no entry.
+Press G on the title screen (or tap the line in the top right corner) for the guide: one page for each of the 19 mobs, power-ups, weapons, drops and tools, with its name, what it does, how to deal with it, and a small looping demo. Left and Right turn the page, a tap on an icon in the strip jumps to it, and Esc or G goes back. The words live in `src/game/guide.ts` and the page and demos in `src/game/GuideScene.ts`. A test fails if a mob or pickup used in a level has no entry.
 
 The guide gives the mobs their names: the chaser is the Zombie, the exploder the Keg, the archer the Skeleton, the beetle the Shellback, and the boss the Warden. Each enemy page also says in a word what it does (chaser, exploder, archer), so the three mobs can be told apart at a glance.
 
@@ -169,6 +192,7 @@ The guide gives the mobs their names: the chaser is the Zombie, the exploder the
 | Exploder (the Keg) | Creeps up and lights a 1.5 s fuse, then blows a hole in soil, stone, brick and crates | Back off or break its line of sight (a placed block will do) and the fuse goes out. Stomping it lights a short fuse that cannot be put out |
 | Archer (the Skeleton) | Keeps its distance and fires arcing arrows after a visible draw. Drops arrows | Blocks stop arrows. Stomp it, or shoot it |
 | Beetle | Walks back and forth under a shell | Stomp it and it pulls into the shell. Touch the shell to kick it: it slides, bowls over every mob in its path, and rebounds off walls. Mind it on the way back |
+| Stalker | The clever one. Keeps three to four and a half tiles off, jumps a shot coming at it, steps out from under a stomp, and lunges across the gap when you turn your back, or when it has watched you for about three seconds, after a crouch that warns of it. It never lunges at a player it cannot see. Three health | Make it commit. Turn away, then stomp or cut it down while it crouches, or while it sags with its blade down after the lunge. It climbs steps and walls two tiles high, so a single block will not hold it. A second shot straight after the first lands, because it cannot jump twice running. A sword or a bomb finishes it at once |
 
 They affect each other: a blast kills nearby mobs and sets off other exploders, a stray arrow hurts whatever it hits, and hitting a block from below knocks out the mob standing on it. Stomping several mobs without landing earns bonus coins.
 

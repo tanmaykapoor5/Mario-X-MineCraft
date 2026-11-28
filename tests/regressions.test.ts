@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { buildLevel1 } from '../src/levels/level1.ts';
+import { buildLevel2 } from '../src/levels/level2.ts';
 import { buildLevel3 } from '../src/levels/level3.ts';
 import { PLAYER_H, STEP_HZ, TILE } from '../src/sim/constants.ts';
 import { BOSS_CHARGE_MAX, BOSS_CHARGE_SPEED, BOSS_HP, BOSS_W, bossPhase, type Enemy } from '../src/sim/enemy.ts';
@@ -383,4 +385,31 @@ test('a boss charge is long enough to cross its hall, so it always ends at a wal
   const travel = (right - left + 1) * TILE - BOSS_W;
   assert.ok(travel > 300, `the hall is ${travel} px of travel`);
   assert.ok(BOSS_CHARGE_SPEED * BOSS_CHARGE_MAX >= travel, `a charge covers ${BOSS_CHARGE_SPEED * BOSS_CHARGE_MAX} px of the ${travel} px hall`);
+});
+
+test('mobs in a cave under the level are still there when the player gets down to them', () => {
+  // They used to be counted as fallen off the bottom of the area the player
+  // was in, and removed on the first step.
+  for (const build of [buildLevel1, buildLevel2]) {
+    const w = createWorld(build);
+    const below = w.enemies.filter((e) => e.y > 20 * TILE).map((e) => e.id);
+    run(w, 120);
+    for (const id of below) assert.ok(w.enemies.some((e) => e.id === id && e.alive), `a mob below ${w.level.name} is gone`);
+    if (build === buildLevel2) assert.ok(below.length >= 5, `Level 2 has ${below.length} mobs underground`);
+  }
+});
+
+test('a mob that walks into a pit is still removed', () => {
+  const b = (): Level => {
+    const lb = new LevelBuilder(40, 40);
+    lb.area('Top', 'sky', 0, 0, 40, 18).area('Below', 'cave', 0, 22, 40, 18);
+    lb.ground(0, 9, 14).ground(20, 39, 14).ground(0, 39, 37).spawn(4, 14).enemy('chaser', 8, 14, 1);
+    return lb.build('pit');
+  };
+  const w = createWorld(b);
+  const e = w.enemies[0]!;
+  // Pushed off the edge, it falls out of the upper area and is gone before it reaches the cave.
+  e.x = 12 * TILE;
+  run(w, 200);
+  assert.equal(w.enemies.length, 0);
 });

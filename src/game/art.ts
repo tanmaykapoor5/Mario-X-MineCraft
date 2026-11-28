@@ -128,8 +128,9 @@ export const TileFrame = {
   LAVA: 29,
   TNT: 30,
   LAVA_DEEP: 31,
+  ORE: 32,
 } as const;
-const TILE_FRAMES = 32;
+const TILE_FRAMES = 33;
 /** The tile shown in each hotbar slot: soil, stone, brick, crate, TNT. */
 const SLOT_TILES = [5, 6, 2, 7, 30];
 
@@ -159,6 +160,8 @@ export function tileFrameFor(grid: Grid, tx: number, ty: number, theme: Theme): 
       return TileFrame.SOIL;
     case Tile.STONE:
       return TileFrame.STONE;
+    case Tile.ORE:
+      return TileFrame.ORE;
     case Tile.CRATE:
       return TileFrame.CRATE;
     case Tile.PRIZE:
@@ -201,6 +204,8 @@ export function tileColours(id: number): [string, string] {
       return ['#b98a52', '#8a6236'];
     case Tile.STONE:
       return ['#8e97a8', '#6a7285'];
+    case Tile.ORE:
+      return ['#ffd23f', '#6a7285'];
     case Tile.CRATE:
       return ['#c98a3c', '#8a5a24'];
     case Tile.BRICK:
@@ -361,6 +366,22 @@ function drawStone(ctx: Ctx, ox: number): void {
     px(ctx, ox + x, y, w, h, '#6a7285');
   }
   for (const [x, y] of [[4, 3], [8, 7], [12, 2]] as const) px(ctx, ox + x, y, 2, 1, '#aab3c4');
+}
+
+/** Ore: dark rock shot through with gold, so it reads as worth digging at a glance. */
+function drawOre(ctx: Ctx, ox: number): void {
+  px(ctx, ox, 0, 16, 16, '#5d6577');
+  px(ctx, ox, 0, 16, 1, '#8b93a6');
+  px(ctx, ox, 0, 1, 16, '#8b93a6');
+  px(ctx, ox, 15, 16, 1, '#3a4152');
+  px(ctx, ox + 15, 0, 1, 16, '#3a4152');
+  for (const [x, y, w, h] of [[4, 6, 3, 1], [9, 4, 1, 3], [11, 11, 3, 1], [3, 12, 1, 2]] as const) px(ctx, ox + x, y, w, h, '#454c5e');
+  // Nuggets, each with a bright corner.
+  for (const [x, y, w, h] of [[3, 3, 3, 2], [10, 2, 2, 2], [6, 8, 4, 3], [12, 7, 2, 2], [2, 9, 2, 2], [10, 12, 3, 2]] as const) {
+    px(ctx, ox + x, y, w, h, '#e0a400');
+    px(ctx, ox + x, y, w, 1, '#ffd23f');
+    px(ctx, ox + x, y, 1, 1, '#fff6d8');
+  }
 }
 
 function drawCrate(ctx: Ctx, ox: number): void {
@@ -539,6 +560,7 @@ function makeTiles(scene: Phaser.Scene): void {
   drawLava(ctx, TileFrame.LAVA * TILE, true);
   drawTnt(ctx, TileFrame.TNT * TILE);
   drawLava(ctx, TileFrame.LAVA_DEEP * TILE, false);
+  drawOre(ctx, TileFrame.ORE * TILE);
   // Tone every tile down and give it grain. Each tile gets its own grain
   // pattern, so neighbours do not look stamped from one mould.
   for (let i = 0; i < TILE_FRAMES; i++) finish(ctx, i * TILE, 0, TILE, TILE, 0.78, 7, i + 1);
@@ -993,6 +1015,63 @@ function drawChaser(ctx: Ctx, ox: number, step: 0 | 1, flat: boolean): void {
   px(ctx, ox + 17, armY - 1, 2, 1, skin);
 }
 
+// The stalker: a lean hooded hunter, all in dark cloth, with two lit eyes and a blade.
+function drawStalker(ctx: Ctx, ox: number, pose: 'walk1' | 'walk2' | 'crouch' | 'dash' | 'flat' | 'spent'): void {
+  const cloth = '#2b3a4d';
+  const clothDark = '#1a2533';
+  const clothLight = '#42566e';
+  const sash = '#8f2d3a';
+  const blade = '#cfd8e6';
+  if (pose === 'flat') {
+    px(ctx, ox + 3, 18, 14, 4, cloth);
+    px(ctx, ox + 3, 18, 14, 1, clothLight);
+    px(ctx, ox + 8, 19, 4, 1, sash);
+    px(ctx, ox + 12, 17, 6, 1, blade);
+    return;
+  }
+  // The crouch and the dash sit lower and lean forward.
+  // Spent, after a lunge, it sags with its blade on the ground: the moment to strike.
+  const low = pose === 'crouch' ? 3 : pose === 'dash' ? 2 : pose === 'spent' ? 2 : 0;
+  const lean = pose === 'dash' ? 2 : pose === 'crouch' ? 1 : 0;
+  const legs = pose === 'walk2' ? [7, 10] : pose === 'dash' ? [4, 12] : [6, 11];
+  for (const x of legs) {
+    px(ctx, ox + x, 17, 3, 5, clothDark);
+    px(ctx, ox + x, 21, 4, 1, '#0f1620');
+  }
+  // Body, tapering to the waist, with a sash.
+  px(ctx, ox + 5 + lean, 9 + low, 10, 9 - low, cloth);
+  px(ctx, ox + 5 + lean, 9 + low, 2, 9 - low, clothDark);
+  px(ctx, ox + 12 + lean, 10 + low, 2, 5, clothLight);
+  px(ctx, ox + 5 + lean, 15, 10, 1, sash);
+  // Hood, with a point at the back and the face in shadow.
+  px(ctx, ox + 5 + lean, 2 + low, 10, 8, cloth);
+  px(ctx, ox + 4 + lean, 3 + low, 2, 5, clothDark);
+  px(ctx, ox + 6 + lean, 1 + low, 7, 2, clothLight);
+  px(ctx, ox + 8 + lean, 4 + low, 7, 4, '#0d1118');
+  // Its eyes go dim while it is spent.
+  const eye = pose === 'spent' ? '#3d6f7a' : '#7ff3ff';
+  px(ctx, ox + 10 + lean, 5 + low + (pose === 'spent' ? 1 : 0), 2, 1, eye);
+  px(ctx, ox + 13 + lean, 5 + low + (pose === 'spent' ? 1 : 0), 2, 1, eye);
+  // The blade: held low while it watches, raised in the crouch, straight out in the dash.
+  if (pose === 'dash') {
+    px(ctx, ox + 13, 11, 3, 2, clothDark);
+    px(ctx, ox + 15, 11, 5, 1, blade);
+    px(ctx, ox + 15, 12, 4, 1, '#8f99aa');
+  } else if (pose === 'crouch') {
+    px(ctx, ox + 13, 9, 3, 2, clothDark);
+    px(ctx, ox + 15, 5, 1, 5, blade);
+    px(ctx, ox + 16, 6, 1, 4, '#8f99aa');
+  } else if (pose === 'spent') {
+    px(ctx, ox + 13, 14, 2, 4, clothDark);
+    px(ctx, ox + 13, 20, 6, 1, blade);
+    px(ctx, ox + 13, 21, 5, 1, '#8f99aa');
+  } else {
+    px(ctx, ox + 13, 12, 3, 2, clothDark);
+    px(ctx, ox + 15, 13, 4, 1, blade);
+    px(ctx, ox + 18, 14, 1, 1, blade);
+  }
+}
+
 // The exploder: a squat powder keg on feet, with a fuse on top.
 function drawExploder(ctx: Ctx, ox: number, step: 0 | 1, flash: boolean, swell: boolean): void {
   const body = flash ? '#ffffff' : '#c94a30';
@@ -1278,6 +1357,17 @@ function makeMobs(scene: Phaser.Scene): void {
   outlineFrames(ctx, MOB_W, MOB_H, 3);
   chaser.refresh();
 
+  const STALKER_POSES = ['walk1', 'walk2', 'crouch', 'dash', 'flat', 'spent'] as const;
+  const stalker = canvasTexture(scene, 'mob-stalker', MOB_W * STALKER_POSES.length, MOB_H);
+  ctx = stalker.getContext();
+  STALKER_POSES.forEach((pose, i) => {
+    drawStalker(ctx, i * MOB_W, pose);
+    stalker.add(pose, 0, i * MOB_W, 0, MOB_W, MOB_H);
+  });
+  finish(ctx, 0, 0, MOB_W * STALKER_POSES.length, MOB_H, 0.85, 4, 13);
+  outlineFrames(ctx, MOB_W, MOB_H, STALKER_POSES.length);
+  stalker.refresh();
+
   const exploder = canvasTexture(scene, 'mob-exploder', MOB_W * 4, MOB_H);
   ctx = exploder.getContext();
   drawExploder(ctx, 0, 0, false, false);
@@ -1382,8 +1472,11 @@ function makeMobs(scene: Phaser.Scene): void {
   glow.refresh();
 }
 
+/** Pictures in the pickup sheet, 16 px each. */
+const PICKUP_FRAMES = 10;
+
 function makePickups(scene: Phaser.Scene): void {
-  const tex = canvasTexture(scene, 'pickup', 112, 16);
+  const tex = canvasTexture(scene, 'pickup', PICKUP_FRAMES * 16, 16);
   const ctx = tex.getContext();
   // Extra life: the hero's cap and face on a gold token.
   px(ctx, 64 + 3, 2, 10, 12, '#e0b030');
@@ -1449,8 +1542,42 @@ function makePickups(scene: Phaser.Scene): void {
   px(ctx, 32 + 3, 10, 3, 4, '#2c3554');
   px(ctx, 32 + 5, 6, 3, 2, '#7ff3ff');
   tex.add('blaster', 0, 32, 0, 16, 16);
-  finish(ctx, 0, 0, 112, 16, 0.88, 3, 11);
-  outlineFrames(ctx, 16, 16, 7);
+  // Sword: a blade standing point up, with a cross-guard and a wrapped grip.
+  px(ctx, 112 + 7, 1, 2, 9, '#dfe6f0');
+  px(ctx, 112 + 7, 1, 1, 9, '#ffffff');
+  px(ctx, 112 + 8, 2, 1, 8, '#9aa6b8');
+  px(ctx, 112 + 4, 10, 8, 2, '#e0a400');
+  px(ctx, 112 + 4, 10, 8, 1, '#ffd23f');
+  px(ctx, 112 + 7, 12, 2, 3, '#6b4226');
+  px(ctx, 112 + 7, 13, 2, 1, '#8a5a34');
+  tex.add('sword', 0, 112, 0, 16, 16);
+  // Bombs: a round black shell with a lit fuse.
+  px(ctx, 128 + 4, 6, 8, 8, '#2a2d38');
+  px(ctx, 128 + 3, 8, 10, 4, '#2a2d38');
+  px(ctx, 128 + 5, 5, 6, 1, '#2a2d38');
+  px(ctx, 128 + 5, 7, 2, 2, '#5a6072');
+  px(ctx, 128 + 7, 3, 2, 2, '#8a7a6a');
+  px(ctx, 128 + 9, 2, 2, 1, '#8a7a6a');
+  px(ctx, 128 + 11, 1, 2, 2, '#ff8b3c');
+  px(ctx, 128 + 11, 1, 1, 1, '#fff6d8');
+  tex.add('bombs', 0, 128, 0, 16, 16);
+  // Treasure: an iron-bound chest, lid up, heaped with gold.
+  px(ctx, 144 + 2, 8, 12, 6, '#8a5a24');
+  px(ctx, 144 + 2, 8, 12, 1, '#c98a3c');
+  px(ctx, 144 + 2, 13, 12, 1, '#5a3a14');
+  px(ctx, 144 + 2, 8, 1, 6, '#5d6577');
+  px(ctx, 144 + 13, 8, 1, 6, '#5d6577');
+  px(ctx, 144 + 7, 9, 2, 3, '#5d6577');
+  px(ctx, 144 + 7, 10, 2, 1, '#ffd23f');
+  px(ctx, 144 + 2, 3, 12, 2, '#6b4218');
+  px(ctx, 144 + 2, 3, 12, 1, '#a06a2c');
+  px(ctx, 144 + 3, 6, 10, 2, '#e0a400');
+  px(ctx, 144 + 4, 5, 8, 1, '#ffd23f');
+  px(ctx, 144 + 5, 6, 2, 1, '#fff6d8');
+  px(ctx, 144 + 10, 5, 2, 1, '#7ff3ff');
+  tex.add('treasure', 0, 144, 0, 16, 16);
+  finish(ctx, 0, 0, PICKUP_FRAMES * 16, 16, 0.88, 3, 11);
+  outlineFrames(ctx, 16, 16, PICKUP_FRAMES);
   tex.refresh();
 }
 

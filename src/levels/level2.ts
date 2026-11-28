@@ -7,14 +7,24 @@ import { LevelBuilder, type Level } from '../sim/level.ts';
  * a vault below, and a climb up two terraces.
  *
  * The overworld is rows 0-17 with ground at row 15; the vault is rows 22-39.
+ *
+ * A second tube on the ridge is a tunnel down to the Underdeep: a long,
+ * hard expedition under the whole ridge, with treasure buried in the rock.
+ * It is a detour, not a short cut: it comes back up beside where it went in.
  */
 export function buildLevel2(): Level {
   const W = 200;
   const H = 40;
   const G = 15;
   const b = new LevelBuilder(W, H);
-  b.area('Moonlit Ridge', 'night', 0, 0, W, 18).area('Deep Vault', 'cave', 0, 22, 44, 18);
-  b.time(360);
+  // The Underdeep fills the rest of the lower rows, to the right of the vault.
+  const X0 = 48;
+  const DW = 152;
+  const D_TOP = 22;
+  const D_F = 37; // its floor
+  const dx = (x: number): number => X0 + x;
+  b.area('Moonlit Ridge', 'night', 0, 0, W, 18).area('Deep Vault', 'cave', 0, 22, 44, 18).area('The Underdeep', 'cave', X0, D_TOP, DW, 18);
+  b.time(480); // long enough for the expedition as well as the ridge
   b.weather(['clear', 6], ['snow', 34], ['clear', 8], ['rain', 20], ['storm', 26], ['clear', 10], ['snow', 26]);
   const land = (x0: number, x1: number): LevelBuilder => b.ground(x0, x1, G, 17);
 
@@ -69,6 +79,10 @@ export function buildLevel2(): Level {
   b.coins(96, G - 4, 3);
   b.pipe('ridge-back', 104, G, 2);
   b.scenery('bush', 101, G);
+  // The tunnel to the Underdeep, and the tube that brings you back up.
+  b.pipe('deep-down', 108, G, 2, 'down', 'deep-in');
+  b.hint(105, 111, 'TUNNEL TO THE UNDERDEEP. PRESS DOWN');
+  b.pipe('deep-up', 112, G, 2);
 
   // --- 6. The climb: two terraces, each three tiles up.
   b.rect(114, G - 3, 12, 3, Tile.GROUND);
@@ -80,6 +94,12 @@ export function buildLevel2(): Level {
   b.coins(128, G - 8, 3);
   b.enemy('archer', 133, G - 6);
   b.scenery('torch', 115, G - 3).scenery('torch', 127, G - 6);
+  // (The Underdeep's own checkpoint is declared here because checkpoints only
+  // advance in the order they are listed: it comes after the one at 77 and
+  // before the one at 139, as it does on the way through.)
+  b.checkpoint(dx(72), D_F);
+  // Where the way out of the Underdeep surfaces, on the first terrace.
+  b.checkpoint(116, G - 3);
   b.checkpoint(139, G);
 
   // --- 7. The last run: all three, then the flag.
@@ -116,6 +136,77 @@ export function buildLevel2(): Level {
   b.hint(30, 41, 'WALK INTO THE TUBE', 1);
   b.pipeSide('vault-exit', 35, FLOOR, 7, 'ridge-back');
   b.rect(35, TOP + 2, 7, FLOOR - 2 - (TOP + 2), Tile.GROUND);
+
+  // --- The Underdeep. Columns below are counted from its left wall.
+  b.ground(X0, X0 + DW - 1, D_TOP, D_TOP + 1); // roof
+  b.ground(X0, X0 + 1, D_TOP, H - 1).ground(X0 + DW - 2, X0 + DW - 1, D_TOP, H - 1); // end walls
+  const deep = (x0: number, x1: number): LevelBuilder => b.ground(dx(x0), dx(x1), D_F, H - 1);
+  const U = 2; // its number among the areas, for tips
+
+  // A. The way in, and ore with a sword in it.
+  deep(2, 39);
+  b.pipe('deep-in', dx(3), D_F, 2);
+  b.hint(dx(2), dx(7), 'THE COMPASS POINTS TO BURIED TREASURE', U);
+  b.scenery('torch', dx(6), D_F).scenery('torch', dx(13), D_F);
+  b.bury('sword', dx(10), D_F - 1);
+  b.hint(dx(8), dx(13), 'GLINTING ORE HIDES A PRIZE. DIG IT', U);
+
+  // B. The first stalker, on open ground, and ore with bombs.
+  b.coins(dx(16), D_F - 2, 4);
+  b.enemy('stalker', dx(23), D_F);
+  b.hint(dx(14), dx(26), 'A STALKER. IT DODGES. CATCH IT BUSY', U);
+  b.bury('bombs', dx(29), D_F - 1);
+
+  // C. A curtain of stone under steel. Treasure is buried in it, overhead.
+  b.rect(dx(32), D_F - 6, 3, 6, Tile.STONE);
+  b.rect(dx(32), D_TOP + 2, 3, D_F - 6 - (D_TOP + 2), Tile.BLOCK);
+  b.bury('treasure', dx(33), D_F - 4, Tile.STONE);
+  b.hint(dx(27), dx(34), 'B: THROW A BOMB. IT BREAKS STONE', U);
+  b.scenery('torch', dx(37), D_F);
+
+  // D. Lava: two pits to jump, then a lake with a ferry and an island.
+  deep(43, 45); // pit at 40-42
+  deep(49, 52); // pit at 46-48
+  b.rect(dx(40), H - 1, 3, 1, Tile.LAVA).rect(dx(46), H - 1, 3, 1, Tile.LAVA).rect(dx(53), H - 1, 14, 1, Tile.LAVA);
+  b.coins(dx(40), D_F - 3, 3).coins(dx(46), D_F - 3, 3);
+  b.mover(dx(53), D_F, dx(58), D_F, 3, 300);
+  b.rect(dx(62), D_F, 3, 1, Tile.BLOCK);
+  b.bury('treasure', dx(63), D_F - 1, Tile.STONE); // the lone stone on the island
+  deep(67, DW - 3); // the lake is 53-66
+  // (No archer watches the lake: one arrow on that island means the lava.)
+  b.rect(dx(69), D_F - 4, 3, 1, Tile.PLATFORM);
+  b.coins(dx(69), D_F - 5, 3);
+
+  // E. A gallery of spikes, with an exploder in it.
+  b.scenery('torch', dx(74), D_F);
+  b.rect(dx(77), D_F - 1, 1, 1, Tile.SPIKE).rect(dx(80), D_F - 1, 2, 1, Tile.SPIKE).rect(dx(85), D_F - 1, 1, 1, Tile.SPIKE);
+  b.coins(dx(77), D_F - 4).coins(dx(80), D_F - 4, 2).coins(dx(85), D_F - 4);
+  b.enemy('exploder', dx(83), D_F);
+
+  // F. The dig: solid rock, with a soft seam along the floor to tunnel through.
+  b.rect(dx(88), D_TOP + 2, 10, D_F - (D_TOP + 2), Tile.STONE);
+  b.rect(dx(88), D_F - 2, 10, 2, Tile.SOIL);
+  b.bury('flower', dx(90), D_F - 3);
+  b.bury('treasure', dx(93), D_F - 4, Tile.STONE);
+  b.bury('blaster', dx(95), D_F - 3);
+  b.hint(dx(86), dx(97), 'DIG THROUGH. THE ROCK ABOVE HOLDS MORE', U);
+
+  // G. The den: two stalkers and a zombie, and treasure up on a ledge.
+  b.scenery('torch', dx(100), D_F).scenery('torch', dx(122), D_F);
+  b.enemy('stalker', dx(105), D_F).enemy('chaser', dx(111), D_F).enemy('stalker', dx(118), D_F);
+  b.rect(dx(110), D_F - 4, 5, 1, Tile.PLATFORM);
+  b.bury('treasure', dx(112), D_F - 5, Tile.STONE);
+  b.coins(dx(110), D_F - 6, 2).coins(dx(113), D_F - 6, 2);
+
+  // H. The hoard, behind a stone door, and the way out.
+  b.rect(dx(126), D_F - 5, 2, 5, Tile.STONE);
+  b.rect(dx(126), D_TOP + 2, 2, D_F - 5 - (D_TOP + 2), Tile.BLOCK);
+  b.pickup('treasure', dx(134), D_F - 1);
+  b.coins(dx(129), D_F - 2, 4).coins(dx(136), D_F - 2, 4).coins(dx(129), D_F - 4, 11);
+  b.scenery('torch', dx(131), D_F).scenery('torch', dx(138), D_F);
+  b.hint(dx(128), dx(141), 'THE HOARD. WALK INTO THE TUBE TO LEAVE', U);
+  b.pipeSide('deep-exit', dx(143), D_F, 7, 'deep-up');
+  b.rect(dx(143), D_TOP + 2, 7, D_F - 2 - (D_TOP + 2), Tile.GROUND);
 
   return b.build('Moonlit Ridge');
 }

@@ -54,12 +54,14 @@ export interface PipeDef {
  * blaster is the better gun, a seed makes the player big, a life is an extra
  * life. Materials dropped by mobs: powder and arrows, used for crafting.
  */
-export type PickupKind = 'flower' | 'bolt' | 'blaster' | 'grow' | 'life' | 'powder' | 'arrows';
+export type PickupKind = 'flower' | 'bolt' | 'blaster' | 'grow' | 'life' | 'powder' | 'arrows' | 'sword' | 'bombs' | 'treasure';
 
 export interface PickupDef {
   kind: PickupKind;
   tx: number;
   ty: number;
+  /** Inside a block: it cannot be seen or taken until that block is mined or blown away. */
+  buried?: boolean;
 }
 
 export interface PrizeDef {
@@ -279,6 +281,17 @@ export class LevelBuilder {
   /** A power-up floating in the given cell. */
   pickup(kind: PickupKind, tx: number, ty: number): this {
     this.pickups.push({ kind, tx, ty });
+    return this;
+  }
+
+  /**
+   * Bury an item in a block, to be found by mining that block (or blasting
+   * it). By default the block is glinting ore, which shows there is something
+   * inside; pass plain stone or soil to hide it, as treasure is hidden.
+   */
+  bury(kind: PickupKind, tx: number, ty: number, tile: number = Tile.ORE): this {
+    this.grid.set(tx, ty, tile);
+    this.pickups.push({ kind, tx, ty, buried: true });
     return this;
   }
 

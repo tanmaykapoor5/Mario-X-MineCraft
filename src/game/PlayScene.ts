@@ -19,6 +19,7 @@ import {
   craft,
   createWorld,
   giveUp,
+  TREASURE_COINS,
   nightness,
   weatherNow,
   stepWorld,
@@ -163,6 +164,9 @@ function hex(colour: string): number {
 }
 
 /** The sound each kind of event makes, where one sound always fits. */
+/** Steps a sword stroke stays on screen. */
+const SLASH_STEPS = 9;
+
 /** What the player is told when the weather turns. */
 const WEATHER_NOTE: Record<WeatherKind, string> = {
   clear: 'THE SKY CLEARS',
@@ -220,6 +224,14 @@ const EVENT_SOUND: Partial<Record<WorldEvent['type'], SfxName>> = {
   'boss-stun': 'boss-stun',
   'boss-hit': 'boss-hit',
   'bomb-explode': 'explode',
+  'bomb-throw': 'throw',
+  slash: 'slash',
+  unearth: 'unearth',
+  treasure: 'treasure',
+  'treasure-all': 'life',
+  'stalker-windup': 'warn',
+  'stalker-lunge': 'whoosh',
+  'stalker-dodge': 'whoosh',
   'gate-open': 'gate',
 };
 
@@ -232,6 +244,10 @@ const PICKUP_FX: Record<Pickup['kind'], { text: string; colour: string; tint: nu
   life: { text: '+1 LIFE', colour: '#ff8fa0', tint: 0xe0b030, sfx: null },
   powder: { text: '+1 POWDER', colour: '#c9c0b4', tint: 0x8a7a6a, sfx: 'item' },
   arrows: { text: '+3 ARROWS', colour: '#d8dce8', tint: 0xd8dce8, sfx: 'item' },
+  sword: { text: 'SWORD! FIRE UP CLOSE TO SWING', colour: '#dfe6f0', tint: 0xdfe6f0, sfx: 'blaster' },
+  bombs: { text: '+3 BOMBS', colour: '#ffb347', tint: 0xff8b3c, sfx: 'item' },
+  // Treasure has its own note, with the count, from the 'treasure' event.
+  treasure: { text: '', colour: '#ffe066', tint: 0xffd23f, sfx: null },
 };
 
 const THEME_SONG: Record<Theme, SongName> = { sky: 'greenway', cave: 'hollow', night: 'ridge', keep: 'keep' };
@@ -317,6 +333,8 @@ export class PlayScene extends Phaser.Scene {
   private floaters: Floater[] = [];
   private coinPops: CoinPop[] = [];
   private rings: Ring[] = [];
+  /** Sword strokes being drawn. */
+  private slashes: Array<{ x: number; y: number; dir: 1 | -1; t: number }> = [];
   private enemySprites = new Map<number, Phaser.GameObjects.Sprite>();
   private prevEnemies = new Map<number, [number, number]>();
   private arrowSprites = new Map<Arrow, Phaser.GameObjects.Image>();
@@ -528,6 +546,7 @@ export class PlayScene extends Phaser.Scene {
       this.coinPops = [];
       this.particles = [];
       this.rings = [];
+      this.slashes = [];
       this.prevMovers = [];
       this.enemySprites.clear();
       this.prevEnemies.clear();
@@ -1183,6 +1202,27 @@ export class PlayScene extends Phaser.Scene {
           this.cameras.main.shake(300, 0.012);
           this.burst(e.x, e.y, 16, [0x9aa6c4, 0xffffff, 0x5d6f93], 2.2, 2);
           break;
+        case 'slash':
+          this.slashes.push({ x: e.x, y: e.y, dir: e.dir, t: 0 });
+          this.burst(e.x + e.dir * 6, e.y, 5, [0xffffff, 0xcfd8e6], 1.8, 1, 0.02);
+          this.freeze = 2;
+          break;
+        case 'unearth':
+          this.burst(e.x, e.y, 10, [0xffd23f, 0xfff6d8, 0xe0a400], 1.5, 2, 0.04);
+          break;
+        case 'treasure':
+          this.float(`TREASURE ${e.found}/${e.total}  +${TREASURE_COINS} COINS`, p.x + p.w / 2, p.y - 26, '#ffe066');
+          this.burst(p.x + p.w / 2, p.y, 14, [0xffd23f, 0xfff6d8, 0x7ff3ff], 1.9, 2, 0.05);
+          break;
+        case 'treasure-all':
+          this.float(`ALL TREASURE FOUND! +${e.coins} COINS`, p.x + p.w / 2, p.y - 40, '#8df5b5');
+          break;
+        case 'stalker-lunge':
+        case 'stalker-dodge': {
+          const s = this.world.enemies.find((o) => o.kind === 'stalker' && (e.type === 'stalker-dodge' || o.id === e.id));
+          if (s) this.dust(s.x + s.w / 2, s.y + s.h, 5);
+          break;
+        }
         case 'bomb-explode':
           this.burst(e.x, e.y, 16, [0xffd23f, 0xff8b3c, 0xf4f7ff, 0x3a2f52], 2.2, 2);
           this.rings.push({ x: e.x, y: e.y, t: 0, life: 12, radius: 26 });
@@ -1273,7 +1313,7 @@ export class PlayScene extends Phaser.Scene {
           if (fx.sfx) audio.sfx(fx.sfx);
           this.burst(e.x, e.y, 12, [fx.tint, 0xffffff], 1.6, 2, 0.03);
           this.rings.push({ x: e.x, y: e.y, t: 0, life: 12, radius: 20 });
-          this.float(fx.text, e.x, e.y - 16, fx.colour);
+          if (fx.text) this.float(fx.text, e.x, e.y - 16, fx.colour);
           break;
         }
         case 'kick':
@@ -1344,6 +1384,7 @@ export class PlayScene extends Phaser.Scene {
       for (const c of this.coinPops) c.sprite.destroy();
       this.coinPops = [];
       this.rings = [];
+      this.slashes = [];
       this.prevEnemies.clear();
     }
     return teleported;
@@ -1413,6 +1454,8 @@ export class PlayScene extends Phaser.Scene {
     }
     if (this.coinPops.length > 0) this.coinPops = this.coinPops.filter((c) => c.t < 26);
 
+    for (const sl of this.slashes) sl.t++;
+    if (this.slashes.length > 0) this.slashes = this.slashes.filter((sl) => sl.t < SLASH_STEPS);
     for (const r of this.rings) r.t++;
     if (this.rings.length > 0) this.rings = this.rings.filter((r) => r.t < r.life);
   }
@@ -1582,6 +1625,15 @@ export class PlayScene extends Phaser.Scene {
         g.fillStyle(0xffffff, 0.75);
         g.fillRect(q.tx * TILE, q.ty * TILE, TILE, TILE);
       }
+    }
+    // A sword stroke: a bright crescent that sweeps and fades.
+    for (const sl of this.slashes) {
+      const u = sl.t / SLASH_STEPS;
+      const mid = sl.dir > 0 ? 0 : Math.PI;
+      g.lineStyle(3 * (1 - u) + 1, 0xffffff, 1 - u);
+      g.beginPath();
+      g.arc(sl.x - sl.dir * 8, sl.y, 15, mid - 1.1 + u * 0.5, mid + 0.4 + u * 0.9);
+      g.strokePath();
     }
     for (const r of this.rings) {
       if (r.t < 0) continue; // not started yet
@@ -1777,6 +1829,8 @@ export class PlayScene extends Phaser.Scene {
       sprite.setPosition(k.x, snap(k.y + (k.falls ? 0 : lift)));
       const buried = w.grid.isSolid(Math.floor((k.x + 8) / TILE), Math.floor((k.y + 8) / TILE));
       sprite.setDepth(rising || buried ? DEPTH.props : DEPTH.coins);
+      // What is buried in a block is not shown at all until the block goes.
+      sprite.setVisible(k.buried !== true);
     }
     for (const [k, sprite] of this.pickupSprites) {
       if (pickups.has(k)) continue;
@@ -1803,6 +1857,15 @@ export class PlayScene extends Phaser.Scene {
     }
     if (e.kind === 'chaser') {
       if (e.state === 'dead') return e.deathBy === 'stomp' ? 'flat' : 'walk1';
+      return Math.abs(e.vx) > 0.05 && step ? 'walk2' : 'walk1';
+    }
+    if (e.kind === 'stalker') {
+      if (e.state === 'dead') return e.deathBy === 'stomp' ? 'flat' : 'walk1';
+      if (e.state === 'windup') return 'crouch';
+      if (e.state === 'lunge') return 'dash';
+      if (e.state === 'recover') return 'spent';
+      // It flickers while it reels from a hit.
+      if (e.state === 'hurt') return Math.floor(e.timer / 3) % 2 === 0 ? 'crouch' : 'walk1';
       return Math.abs(e.vx) > 0.05 && step ? 'walk2' : 'walk1';
     }
     if (e.kind === 'archer') {

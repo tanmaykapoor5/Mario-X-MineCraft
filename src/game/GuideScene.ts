@@ -40,7 +40,10 @@ const HEADER_Y = GUIDE_HEADER_Y;
 const STRIP_Y = GUIDE_STRIP_Y;
 const STAGE_Y = GUIDE_STAGE_Y;
 const LINE_H = GUIDE_LINE_H;
-const ICON_PITCH = 16;
+/** Room for each icon in the strip: nineteen of them fit the narrowest screen. */
+const ICON_PITCH = 13;
+/** Icons are drawn for a 16 px cell and shrunk to fit. */
+const ICON_SHRINK = ICON_PITCH / 16;
 
 const RUN: HeroFrame[] = ['run1', 'run2', 'run3', 'run2'];
 
@@ -50,13 +53,17 @@ const PERIOD: Record<DemoId, number> = {
   exploder: 240,
   archer: 210,
   beetle: 250,
+  stalker: 270,
   boss: 290,
   grow: 210,
   flower: 190,
   bolt: 230,
   flame: 170,
   inferno: 230,
+  sword: 200,
+  bombs: 220,
   life: 200,
+  treasure: 240,
   powder: 210,
   arrows: 220,
   tools: 250,
@@ -69,12 +76,16 @@ const ICON: Record<DemoId, [string, string, number]> = {
   exploder: ['mob-exploder', 'walk1', 0.7],
   archer: ['mob-archer', 'idle', 0.7],
   beetle: ['mob-beetle', 'walk1', 0.9],
+  stalker: ['mob-stalker', 'walk1', 0.7],
   boss: ['mob-boss', 'idle', 0.5],
   grow: ['pickup', 'grow', 0.9],
   flower: ['pickup', 'flower', 0.9],
   bolt: ['pickup', 'bolt', 0.9],
   flame: ['flame', 'flame0', 1.3],
   inferno: ['pickup', 'blaster', 0.9],
+  sword: ['pickup', 'sword', 0.9],
+  bombs: ['pickup', 'bombs', 0.9],
+  treasure: ['pickup', 'treasure', 0.9],
   life: ['pickup', 'life', 0.9],
   powder: ['pickup', 'powder', 0.9],
   arrows: ['pickup', 'arrows', 0.9],
@@ -322,7 +333,7 @@ export class GuideScene extends Phaser.Scene {
       const k = icon.getData('scale') as number;
       icon
         .setPosition((stripLeft + i * ICON_PITCH + ICON_PITCH / 2) * z, (top + STRIP_Y + ICON_PITCH / 2) * z)
-        .setScale(z * k)
+        .setScale(z * k * ICON_SHRINK)
         .setAlpha(i === this.index ? 1 : 0.55);
     });
     this.marker.clear();
@@ -520,6 +531,22 @@ export class GuideScene extends Phaser.Scene {
         else this.heroAt(103, 'idle');
         break;
       }
+      case 'stalker': {
+        // It jumps the shot, lunges when the hero turns away, and is stomped as it recovers.
+        const dodge = t >= 56 && t < 86;
+        const crouch = t >= 112 && t < 136;
+        const dash = t >= 136 && t < 160;
+        const down = t >= 190;
+        const sx = t < 136 ? 124 : t < 160 ? mix(124, 72, span(t, 136, 160)) : 72;
+        if (t < 232) this.mobAt(0, 'mob-stalker', down ? 'flat' : crouch ? 'crouch' : dash ? 'dash' : 'walk1', sx, dodge ? arc(span(t, 56, 86), 0, 0, 24) : 0);
+        if (t >= 34 && t < 84) this.shotAt(0, 'flame', `flame${Math.floor(t / 4) % 2}`, mix(56, 172, span(t, 34, 84)), 8);
+        if (t < 100) this.heroAt(44, 'idle');
+        else if (t < 162) this.heroAt(44, 'idle', { left: true });
+        else if (t < 190) this.heroAt(mix(44, 72, span(t, 162, 190)), 'jump', { up: arc(span(t, 162, 190), 0, 20, 14) });
+        else if (t < 210) this.heroAt(mix(72, 90, span(t, 190, 210)), 'fall', { up: arc(span(t, 190, 210), 20, 0, 8) });
+        else this.heroAt(90, 'idle');
+        break;
+      }
       case 'boss': {
         // A bomb, then a leap whose landing sends a wave each way along the floor.
         const leap = t >= 168 && t < 196;
@@ -589,6 +616,52 @@ export class GuideScene extends Phaser.Scene {
         }
         if (t >= 70 && t < 104) this.shotAt(0, 'inferno', `inferno${Math.floor(t / 4) % 2}`, mix(88, 132, span(t, 70, 104)), 9);
         this.burstAt(140, 10, span(t, 104, 132), 1.4);
+        break;
+      }
+      case 'sword': {
+        // Dig it out of ore, then one swing for the zombie that comes too close.
+        if (t < 50) {
+          this.blockAt(0, TileFrame.ORE, 5, 0);
+          if (t >= 12) this.crackOn(0, span(t, 12, 50));
+        } else if (t < 78) {
+          this.itemAt('sword', 88, t);
+        }
+        const cut = t >= 128;
+        if (t >= 60 && t < 168) this.mobAt(0, 'mob-chaser', cut ? 'flat' : walk(t), mix(168, 106, span(t, 60, 120)));
+        if (t < 58) this.heroAt(64, 'idle');
+        else this.heroRun(t, 64, 88, 58, 78);
+        // The swing: the blade sweeps over and down in front of the hero.
+        if (t >= 120 && t < 132) this.shotAt(0, 'pickup', 'sword', 100, 12 - span(t, 120, 132) * 6, mix(-0.4, 1.9, span(t, 120, 132)));
+        break;
+      }
+      case 'bombs': {
+        // A lobbed bomb takes out a stone wall and the zombie behind it.
+        this.heroAt(40, 'idle');
+        const gone = t >= 68;
+        if (!gone) {
+          this.blockAt(0, TileFrame.STONE, 7, 0);
+          this.blockAt(1, TileFrame.STONE, 7, 1);
+        }
+        if (t < 68) this.mobAt(0, 'mob-chaser', walk(t), 146);
+        else if (t < 112) this.mobAt(0, 'mob-chaser', 'flat', 146);
+        if (t >= 30 && t < 68) this.shotAt(0, 'bomb', undefined, mix(46, 108, span(t, 30, 68)), arc(span(t, 30, 68), 12, 8, 18), t * 0.3);
+        this.burstAt(116, 12, span(t, 68, 98), 1.7);
+        break;
+      }
+      case 'treasure': {
+        // The compass says where; dig the stone out and take the chest.
+        if (t < 112) {
+          this.blockAt(0, TileFrame.STONE, 6, 0);
+          this.blockAt(1, TileFrame.STONE, 7, 0);
+          if (t >= 72) this.crackOn(0, span(t, 72, 112));
+        } else {
+          this.blockAt(1, TileFrame.STONE, 7, 0);
+          if (t < 150) this.itemAt('treasure', 104, t);
+        }
+        if (t < 126) this.heroRun(t, 36, 86, 10, 62);
+        else this.heroRun(t, 86, 104, 126, 150);
+        this.note('DIG HERE', 104, t, 56);
+        this.note('+20 COINS', 104, t, 150);
         break;
       }
       case 'life': {

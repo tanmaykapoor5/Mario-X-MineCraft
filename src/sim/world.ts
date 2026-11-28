@@ -86,6 +86,29 @@ export const TNT_FUSE = 50;
 export const TNT_CHAIN_FUSE = 12;
 const TNT_BOSS_DAMAGE = 3;
 /** The last minute on the clock sounds a warning. */
+/** The sword: swings a pickup gives, the most held, its reach in front of the player, and frames between swings. */
+export const SWORD_SWINGS = 12;
+export const MAX_SWORD = 24;
+export const SWORD_REACH = 22;
+export const SWORD_COOLDOWN = 16;
+const SWORD_BOSS_DAMAGE = 2;
+/** Bombs the player throws: how many a pickup gives, the most held, and frames between throws. */
+export const BOMBS_PER_PICKUP = 3;
+export const MAX_BOMBS = 9;
+export const BOMB_THROW_COOLDOWN = 26;
+// A lob of about six tiles that clears a one-tile block but not a wall.
+const THROW_SPEED = 2.2;
+const THROW_LIFT = 2.6;
+/** A thrown bomb breaks blocks and hurts mobs this far out, and the thrower only if much closer. */
+export const THROWN_BLOCK_RADIUS = 1.9 * TILE;
+export const THROWN_HURT_RADIUS = 2.4 * TILE;
+export const THROWN_SELF_RADIUS = 1.4 * TILE;
+const THROWN_BOSS_DAMAGE = 2;
+/** What each treasure is worth, and the bonus for finding every one in a level. */
+export const TREASURE_COINS = 20;
+export const TREASURE_SCORE = 1000;
+export const TREASURE_ALL_COINS = 50;
+
 export const HURRY_SECONDS = 60;
 /** Points. */
 export const SCORE = {
@@ -147,6 +170,8 @@ export interface WorldInput extends PlayerInput {
   fire: boolean;
   /** Hotbar slot chosen this step (0-4), or null. */
   select: number | null;
+  /** Throw-a-bomb button held. Optional, so older callers need not name it. */
+  bomb?: boolean;
 }
 
 export const NO_WORLD_INPUT: Readonly<WorldInput> = Object.freeze({ ...NO_INPUT, mine: false, place: false, aim: null, fire: false, select: null });
@@ -197,6 +222,11 @@ export type WorldEvent =
   | { type: 'invisible-end' }
   | { type: 'advance' }
   | { type: 'bomb-explode'; x: number; y: number }
+  | { type: 'bomb-throw' }
+  | { type: 'slash'; x: number; y: number; dir: 1 | -1 }
+  | { type: 'unearth'; kind: PickupKind; x: number; y: number }
+  | { type: 'treasure'; found: number; total: number }
+  | { type: 'treasure-all'; coins: number }
   | { type: 'boss-hit'; x: number; y: number; hp: number }
   | { type: 'gate-open'; tx: number; ty: number; w: number; h: number }
   | EnemyEvent;
@@ -211,6 +241,8 @@ export interface Pickup {
   age: number;
   /** Dropped by a mob: it falls until it lands on something. */
   falls?: boolean;
+  /** Still inside a block: unseen and out of reach until the block goes. */
+  buried?: boolean;
 }
 
 /** TNT that has been lit. */
@@ -258,6 +290,9 @@ interface Snapshot {
   tnt: number;
   powder: number;
   quiver: number;
+  sword: number;
+  grenades: number;
+  treasure: number;
   x: number;
   y: number;
   area: number;
@@ -337,6 +372,16 @@ export interface World {
   invisible: number;
   /** Shots left in the better gun. */
   ammo: number;
+  /** Swings left in the sword, bombs held to throw, and frames until the next throw. */
+  sword: number;
+  grenades: number;
+  bombCooldown: number;
+  /** Whether the bomb button was down at the last step, so a throw needs a fresh press. */
+  bombHeld: boolean;
+  /** Treasures found in this level. */
+  treasure: number;
+  /** Checkpoints that have paid their score, so none pays twice. Not rewound. */
+  checkpointsPaid: number[];
   /** Shots ready in the flame gun, and the count toward the next. */
   heat: number;
   heatTimer: number;
@@ -393,7 +438,7 @@ export function createWorld(factory: LevelFactory, carry: Carry = {}): World {
   const player = createPlayer(level.spawnX, level.spawnY);
   const area = areaIndexAt(level, player.x + player.w / 2, player.y + player.h / 2, 0);
   const enemies = level.enemies.map(createEnemy);
-  const pickups: Pickup[] = level.pickups.map((d) => ({ kind: d.kind, x: d.tx * TILE, y: d.ty * TILE, taken: false, age: 99 }));
+  const pickups: Pickup[] = level.pickups.map((d) => ({ kind: d.kind, x: d.tx * TILE, y: d.ty * TILE, taken: false, age: 99, ...(d.buried ? { buried: true } : {}) }));
   const initial: Snapshot = {
     cells: level.grid.snapshot(),
     prizes: clonePrizes(level.prizes),
@@ -403,6 +448,9 @@ export function createWorld(factory: LevelFactory, carry: Carry = {}): World {
     tnt: 0,
     powder: 0,
     quiver: 0,
+    sword: 0,
+    grenades: 0,
+    treasure: 0,
     x: level.spawnX,
     y: level.spawnY,
     area,
@@ -449,6 +497,12 @@ export function createWorld(factory: LevelFactory, carry: Carry = {}): World {
     stun: 0,
     invisible: 0,
     ammo: 0,
+    sword: 0,
+    grenades: 0,
+    bombCooldown: 0,
+    bombHeld: false,
+    treasure: 0,
+    checkpointsPaid: [],
     heat: HEAT_MAX,
     heatTimer: 0,
     fireCooldown: 0,
@@ -541,6 +595,9 @@ export function isOutdoors(w: World): boolean {
 function setMode(w: World, mode: Mode): void {
   w.mode = mode;
   w.modeTimer = 0;
+  // A bomb in the air is dropped when play stops (a tube, the flag, a lost
+  // life), so it never hangs there or bursts where the player no longer is.
+  if (mode !== 'play' && w.bombs.some((b) => b.thrown)) w.bombs = w.bombs.filter((b) => !b.thrown);
 }
 
 function loadSnapshot(w: World, s: Snapshot): void {
@@ -572,6 +629,11 @@ function loadSnapshot(w: World, s: Snapshot): void {
   w.stun = 0;
   w.invisible = 0;
   w.ammo = s.ammo;
+  w.sword = s.sword;
+  w.grenades = s.grenades;
+  w.bombCooldown = 0;
+  w.bombHeld = false;
+  w.treasure = s.treasure;
   w.heat = HEAT_MAX;
   w.heatTimer = 0;
   w.big = false;
@@ -610,6 +672,7 @@ export function restartLevel(w: World): void {
   // A fresh start: every life in the level can be earned again.
   w.lifeMarks = Math.floor(w.initial.coins / COINS_PER_LIFE);
   w.livesTaken = [];
+  w.checkpointsPaid = [];
   w.pickups = structuredClone(w.initial.pickups);
   for (const pl of w.platforms) stepPlatform(pl, 0);
   for (const pl of w.platforms) {
@@ -784,8 +847,14 @@ function pickMineTarget(w: World, input: WorldInput): Cell | null {
   if (input.aim) return canMine(w, input.aim.tx, input.aim.ty) ? input.aim : null;
   const p = w.player;
   if (input.up) {
-    const c = { tx: centreColumn(p), ty: Math.floor((p.y - 1) / TILE) };
-    return canMine(w, c.tx, c.ty) ? c : null;
+    // Overhead: the first block above the head, as far up as can be reached.
+    // So a shaft can be dug straight up to something buried in the roof.
+    const tx = centreColumn(p);
+    for (let ty = Math.floor(p.y / TILE) - 1; inReach(p, tx, ty); ty--) {
+      if (!w.grid.isSolid(tx, ty)) continue;
+      return canMine(w, tx, ty) ? { tx, ty } : null;
+    }
+    return null;
   }
   if (input.down) {
     const c = { tx: centreColumn(p), ty: Math.floor((p.y + p.h + 1) / TILE) };
@@ -847,7 +916,8 @@ function stepMiningAndPlacing(w: World, input: WorldInput): void {
       w.grid.set(tx, ty, Tile.EMPTY);
       // You keep what you mine: soil stays soil, stone stays stone.
       if (id === Tile.TNT) w.tnt = Math.min(MAX_ITEM, w.tnt + 1);
-      else addMaterial(w, Math.max(0, (MATERIALS as readonly number[]).indexOf(id)), 1);
+      // Ore crumbles: what was buried in it is the reward.
+      else if (id !== Tile.ORE) addMaterial(w, Math.max(0, (MATERIALS as readonly number[]).indexOf(id)), 1);
       w.primed = w.primed.filter((q) => q.tx !== tx || q.ty !== ty);
       w.bumps = w.bumps.filter((b) => b.tx !== tx || b.ty !== ty);
       w.events.push({ type: 'mined', tx, ty, id });
@@ -974,13 +1044,22 @@ function stepPipe(w: World): void {
 
 // ------------------------------------------------- checkpoints, flag
 
+/** Which area a checkpoint stands in. */
+function checkpointArea(w: World, i: number): number {
+  const c = w.level.checkpoints[i];
+  return c ? areaIndexAt(w.level, c.tx * TILE + TILE / 2, (c.ty - 1) * TILE + TILE / 2, -1) : -1;
+}
+
 function checkCheckpoints(w: World): void {
   const p = w.player;
   for (let i = 0; i < w.level.checkpoints.length; i++) {
     // Checkpoints only count going forward: an earlier one never replaces a
-    // later one, and none pays twice.
-    if (i <= w.checkpoint) continue;
+    // later one in the same area, and none pays twice. One in a different
+    // area from the last (down a tunnel, or back up from one) always counts,
+    // so a life lost down there is never answered with a start up here.
+    if (i === w.checkpoint) continue;
     const c = w.level.checkpoints[i]!;
+    if (i < w.checkpoint && checkpointArea(w, i) === checkpointArea(w, w.checkpoint)) continue;
     const x0 = c.tx * TILE;
     const y0 = (c.ty - 3) * TILE;
     if (p.x >= x0 + TILE || p.x + p.w <= x0 || p.y >= c.ty * TILE || p.y + p.h <= y0) continue;
@@ -995,6 +1074,9 @@ function checkCheckpoints(w: World): void {
       tnt: w.tnt,
       powder: w.powder,
       quiver: w.quiver,
+      sword: w.sword,
+      grenades: w.grenades,
+      treasure: w.treasure,
       x: at.x,
       y: at.y,
       area: w.area,
@@ -1006,7 +1088,10 @@ function checkCheckpoints(w: World): void {
     // Whatever stands in the respawn spot is removed from the saved copy,
     // so a retry never starts inside a block.
     w.snapshot.cells[w.grid.index(c.tx, c.ty - 1)] = Tile.EMPTY;
-    addScore(w, SCORE.checkpoint);
+    if (!w.checkpointsPaid.includes(i)) {
+      w.checkpointsPaid.push(i);
+      addScore(w, SCORE.checkpoint);
+    }
     w.snapshot.score = w.score;
     w.events.push({ type: 'checkpoint', index: i });
     return;
@@ -1134,9 +1219,10 @@ function hurtPlayer(w: World, fromX: number, strong = false): boolean {
 }
 
 /** Damage a mob. Exploders do not die: their fuse is lit instead. */
-function damageEnemy(w: World, e: Enemy, by: 'stomp' | 'hit' | 'blast', lethal = false, amount = 1): void {
+function damageEnemy(w: World, e: Enemy, by: 'stomp' | 'hit' | 'blast' | 'sword', lethal = false, amount = 1): void {
   if (!e.alive || e.state === 'dead') return;
-  if (e.kind === 'exploder') {
+  // A sword cuts an exploder down before it can go off. Anything else lights it.
+  if (e.kind === 'exploder' && by !== 'sword') {
     lightShortFuse(e, by === 'blast' ? CHAIN_FUSE : SHORT_FUSE);
     return;
   }
@@ -1161,13 +1247,22 @@ function damageEnemy(w: World, e: Enemy, by: 'stomp' | 'hit' | 'blast', lethal =
     }
   } else {
     e.hp -= lethal || by !== 'hit' ? e.hp : amount;
-    if (e.hp > 0) return;
+    if (e.hp > 0) {
+      // A stalker that survives a hit reels back before it comes on again.
+      if (e.kind === 'stalker') {
+        e.state = 'hurt';
+        e.timer = 0;
+      }
+      return;
+    }
   }
-  killEnemy(e, by);
-  w.events.push({ type: 'enemy-die', x: e.x + e.w / 2, y: e.y + e.h / 2, kind: e.kind, by });
+  const how = by === 'sword' ? 'hit' : by;
+  killEnemy(e, how);
+  w.events.push({ type: 'enemy-die', x: e.x + e.w / 2, y: e.y + e.h / 2, kind: e.kind, by: how });
   addScore(w, e.kind === 'boss' ? SCORE.bossKill : by === 'stomp' ? SCORE.stomp : SCORE.kill);
-  // An archer leaves its arrows behind.
+  // An archer leaves its arrows behind, and an exploder cut down leaves its powder.
   if (e.kind === 'archer') dropItem(w, 'arrows', e.x + e.w / 2, e.y + e.h);
+  if (e.kind === 'exploder') dropItem(w, 'powder', e.x + e.w / 2, e.y + e.h);
   if (e.kind === 'boss') openGate(w);
 }
 
@@ -1322,6 +1417,23 @@ function bombBlast(w: World, x: number, y: number): void {
   if (caught) hurtPlayer(w, x, true);
 }
 
+/** A bomb the player threw goes off: it breaks blocks and catches mobs, and the thrower only if very close. */
+function thrownBlast(w: World, x: number, y: number): void {
+  const p = w.player;
+  const px = p.x + p.w / 2;
+  const py = p.y + p.h / 2;
+  // Cover is checked before the blocks are blown away.
+  const caught = Math.hypot(px - x, py - y) <= THROWN_SELF_RADIUS && lineClear(w.grid, x, y, px, py);
+  breakBlocks(w, x, y, THROWN_BLOCK_RADIUS);
+  for (const o of w.enemies) {
+    if (!o.alive || o.state === 'dead') continue;
+    if (Math.hypot(o.x + o.w / 2 - x, o.y + o.h / 2 - y) > THROWN_HURT_RADIUS) continue;
+    damageEnemy(w, o, 'blast', false, o.kind === 'boss' ? THROWN_BOSS_DAMAGE : 1);
+  }
+  w.events.push({ type: 'bomb-explode', x, y });
+  if (caught) hurtPlayer(w, x, true);
+}
+
 function explode(w: World, e: Enemy): void {
   const cx = e.x + e.w / 2;
   const cy = e.y + e.h / 2;
@@ -1430,6 +1542,10 @@ function stepEnemies(w: World): void {
     pace: (1 + NIGHT_PACE * nightness(w)) * paceIn(sky),
     sight: sightIn(sky),
     wet: fuseHeldBy(sky, w.tick),
+    facing: p.facing,
+    airborne: !p.onGround,
+    vy: p.vy,
+    shots: w.shots.filter((q) => q.alive).map((q) => ({ x: q.x, y: q.y, vx: q.vx, size: q.big ? 8 : 4 })),
   };
   const events: EnemyEvent[] = [];
   const pcx = p.x + p.w / 2;
@@ -1438,9 +1554,13 @@ function stepEnemies(w: World): void {
     if (!e.alive) continue;
     const ecx = e.x + e.w / 2;
     // Mobs outside the current area or far off screen wait where they are.
-    if (!inArea(w, Math.floor(ecx / TILE), Math.floor((e.y + e.h / 2) / TILE))) {
-      // Fallen out of the bottom: gone. (Elsewhere it is in another area, and waits.)
-      if (e.y + e.h / 2 >= bottom) loseEnemy(w, e);
+    const etx = Math.floor(ecx / TILE);
+    const ety = Math.floor((e.y + e.h / 2) / TILE);
+    if (!inArea(w, etx, ety)) {
+      // In another area (a cave under the level, say) it simply waits there.
+      // Only a mob in no area at all has fallen out of the world, and is gone.
+      const elsewhere = w.level.areas.some((o) => etx >= o.tx && etx < o.tx + o.tw && ety >= o.ty && ety < o.ty + o.th);
+      if (!elsewhere && e.y + e.h / 2 >= bottom) loseEnemy(w, e);
       continue;
     }
     // The boss is always awake in its own hall, so it cannot be shot from beyond its reach.
@@ -1494,7 +1614,8 @@ function stepEnemies(w: World): void {
       // A dazed or reeling boss is safe to touch: that is the opening.
       if (e.state !== 'stunned' && e.state !== 'hurt') hurtPlayer(w, ecx, true);
     } else if (e.kind !== 'exploder') {
-      hurtPlayer(w, ecx);
+      // A stalker's lunge lands harder than a touch.
+      hurtPlayer(w, ecx, e.kind === 'stalker' && e.state === 'lunge');
     }
   }
   for (const ev of events) {
@@ -1541,6 +1662,39 @@ function stepProjectiles(w: World, input: WorldInput): void {
     }
   } else {
     w.heatTimer = 0;
+  }
+  // With a sword in hand, the fire button cuts down a mob standing within
+  // reach. With nothing in reach it shoots as usual.
+  if (input.fire && w.fireCooldown === 0 && w.stun === 0 && w.mode === 'play' && w.sword > 0) {
+    const x0 = p.facing > 0 ? p.x + p.w : p.x - SWORD_REACH;
+    const sx = p.x + p.w / 2;
+    const sy = p.y + p.h / 2;
+    // In reach, in plain sight (a blade does not pass through a wall), and able to be hurt.
+    const reached = w.enemies.filter(
+      (e) =>
+        e.alive &&
+        e.state !== 'dead' &&
+        !(e.kind === 'boss' && e.invuln > 0) &&
+        boxesOverlap(x0, p.y - 6, SWORD_REACH, p.h + 8, e.x, e.y, e.w, e.h) &&
+        lineClear(w.grid, sx, sy, e.x + e.w / 2, e.y + e.h / 2),
+    );
+    if (reached.length > 0) {
+      w.sword--;
+      w.fireCooldown = SWORD_COOLDOWN;
+      for (const e of reached) damageEnemy(w, e, 'sword', false, e.kind === 'boss' ? SWORD_BOSS_DAMAGE : 1);
+      w.events.push({ type: 'slash', x: x0 + SWORD_REACH / 2, y: p.y + p.h / 2, dir: p.facing });
+    }
+  }
+  // A bomb is lobbed ahead in an arc.
+  if (w.bombCooldown > 0) w.bombCooldown--;
+  // One bomb for each press: holding the button does not empty the bag.
+  const pressed = input.bomb === true && !w.bombHeld;
+  w.bombHeld = input.bomb === true;
+  if (pressed && w.bombCooldown === 0 && w.grenades > 0 && w.stun === 0 && w.mode === 'play') {
+    w.grenades--;
+    w.bombCooldown = BOMB_THROW_COOLDOWN;
+    w.bombs.push({ x: p.x + p.w / 2, y: p.y + 4, vx: p.facing * THROW_SPEED + p.vx * 0.5, vy: -THROW_LIFT, alive: true, thrown: true });
+    w.events.push({ type: 'bomb-throw' });
   }
   if (input.fire && w.fireCooldown === 0 && w.stun === 0 && w.mode === 'play' && (w.ammo > 0 || w.heat > 0)) {
     // The better gun is used first, while it has shots.
@@ -1622,6 +1776,16 @@ function stepProjectiles(w: World, input: WorldInput): void {
       b.alive = false;
       continue;
     }
+    if (b.thrown) {
+      // The player's own bomb: it bursts on a wall or on a mob.
+      const inWall = w.grid.isSolid(Math.floor(b.x / TILE), Math.floor(b.y / TILE));
+      const onMob = w.enemies.some((e) => e.alive && e.state !== 'dead' && boxesOverlap(b.x - 3, b.y - 3, 6, 6, e.x, e.y, e.w, e.h));
+      if (inWall || onMob) {
+        b.alive = false;
+        thrownBlast(w, inWall ? bx : b.x, inWall ? by : b.y);
+      }
+      continue;
+    }
     const touchesPlayer = w.mode === 'play' && w.invisible <= 0 && boxesOverlap(b.x - 3, b.y - 3, 6, 6, p.x, p.y, p.w, p.h);
     if (touchesPlayer) {
       b.alive = false;
@@ -1663,6 +1827,12 @@ function collectPickups(w: World): void {
   for (const k of w.pickups) {
     k.age++;
     if (k.taken) continue;
+    if (k.buried) {
+      // Still inside its block: nothing to see or take until the block goes.
+      if (w.grid.isSolid(Math.floor((k.x + TILE / 2) / TILE), Math.floor((k.y + TILE / 2) / TILE))) continue;
+      k.buried = false;
+      w.events.push({ type: 'unearth', kind: k.kind, x: k.x + 8, y: k.y + 8 });
+    }
     if (k.falls) {
       // A dropped item falls until something is under it.
       const tx = Math.floor((k.x + TILE / 2) / TILE);
@@ -1709,11 +1879,56 @@ function collectPickups(w: World): void {
       case 'arrows':
         w.quiver = Math.min(MAX_ITEM, w.quiver + 3);
         break;
+      case 'sword':
+        w.sword = Math.min(MAX_SWORD, w.sword + SWORD_SWINGS);
+        break;
+      case 'bombs':
+        w.grenades = Math.min(MAX_BOMBS, w.grenades + BOMBS_PER_PICKUP);
+        break;
+      case 'treasure': {
+        // Paid in coins, which are rewound with a lost life, so a treasure
+        // near a checkpoint cannot be taken again and again for profit.
+        const total = treasureTotal(w);
+        w.treasure++;
+        addCoins(w, TREASURE_COINS);
+        addScore(w, TREASURE_SCORE);
+        w.events.push({ type: 'treasure', found: w.treasure, total });
+        if (w.treasure === total) {
+          addCoins(w, TREASURE_ALL_COINS);
+          w.events.push({ type: 'treasure-all', coins: TREASURE_ALL_COINS });
+        }
+        break;
+      }
     }
     addScore(w, SCORE.powerUp);
     w.events.push({ type: 'pickup', kind: k.kind, x: k.x + 8, y: k.y + 8 });
   }
   if (w.pickups.some((k) => k.taken)) w.pickups = w.pickups.filter((k) => !k.taken);
+}
+
+/** How many treasures the level holds. */
+export function treasureTotal(w: World): number {
+  return w.level.pickups.filter((d) => d.kind === 'treasure').length;
+}
+
+/**
+ * The compass: where the nearest treasure not yet found is, from the
+ * player, in the area they are in. Null if there is none left here.
+ */
+export function nearestTreasure(w: World): { dx: number; dy: number; tiles: number; buried: boolean } | null {
+  const p = w.player;
+  const px = p.x + p.w / 2;
+  const py = p.y + p.h / 2;
+  let best: { dx: number; dy: number; tiles: number; buried: boolean } | null = null;
+  for (const k of w.pickups) {
+    if (k.kind !== 'treasure' || k.taken) continue;
+    if (!inArea(w, Math.floor((k.x + TILE / 2) / TILE), Math.floor((k.y + TILE / 2) / TILE))) continue;
+    const dx = k.x + TILE / 2 - px;
+    const dy = k.y + TILE / 2 - py;
+    const tiles = Math.hypot(dx, dy) / TILE;
+    if (!best || tiles < best.tiles) best = { dx, dy, tiles, buried: k.buried === true };
+  }
+  return best;
 }
 
 /**

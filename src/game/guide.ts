@@ -1,26 +1,30 @@
 import { BOSS_HP, type EnemyKind } from '../sim/enemy.ts';
 import type { PickupKind } from '../sim/level.ts';
-import { AMMO_PER_PICKUP, COINS_PER_LIFE, HEAT_MAX } from '../sim/world.ts';
+import { AMMO_PER_PICKUP, BOMBS_PER_PICKUP, COINS_PER_LIFE, HEAT_MAX, SWORD_SWINGS, TREASURE_ALL_COINS, TREASURE_COINS } from '../sim/world.ts';
 
 // The guide shown from the title screen: every mob, power-up and tool, what
 // it does and how to deal with it. Words only: GuideScene draws the page and
 // plays a small demo for each entry. No Phaser here, so tests can read it.
 
 /** The kind of thing an entry is. For the mobs it also says what each one does, in a word. */
-export type GuideGroup = 'ENEMY: CHASER' | 'ENEMY: EXPLODER' | 'ENEMY: ARCHER' | 'ENEMY: BEETLE' | 'BOSS' | 'POWER-UP' | 'WEAPON' | 'DROP' | 'TOOL';
+export type GuideGroup = 'ENEMY: CHASER' | 'ENEMY: EXPLODER' | 'ENEMY: ARCHER' | 'ENEMY: BEETLE' | 'ENEMY: HUNTER' | 'REWARD' | 'BOSS' | 'POWER-UP' | 'WEAPON' | 'DROP' | 'TOOL';
 
 export type DemoId =
   | 'chaser'
   | 'exploder'
   | 'archer'
   | 'beetle'
+  | 'stalker'
   | 'boss'
   | 'grow'
   | 'flower'
   | 'bolt'
   | 'flame'
   | 'inferno'
+  | 'sword'
+  | 'bombs'
   | 'life'
+  | 'treasure'
   | 'powder'
   | 'arrows'
   | 'tools'
@@ -78,6 +82,14 @@ export const GUIDE: readonly GuideEntry[] = [
     tip: 'USE IT: TOUCH THE SHELL TO KICK IT. IT KNOCKS OVER EVERY MOB IN ITS WAY, THEN BOUNCES BACK AT YOU.',
   },
   {
+    id: 'stalker',
+    group: 'ENEMY: HUNTER',
+    name: 'STALKER',
+    mob: 'stalker',
+    what: 'THE CLEVER ONE. IT KEEPS ITS DISTANCE, JUMPS YOUR SHOTS AND STEPS OUT FROM UNDER A STOMP.',
+    tip: 'BEAT IT: IT LUNGES IF YOU TURN AWAY OR WAIT. HIT IT AS IT CROUCHES OR SAGS AFTER. A SWORD OR BOMB ENDS IT.',
+  },
+  {
     id: 'boss',
     group: 'BOSS',
     name: 'THE WARDEN',
@@ -127,12 +139,37 @@ export const GUIDE: readonly GuideEntry[] = [
     tipTouch: 'USE THE FIRE BUTTON. IT IS USED BEFORE THE FLAME GUN WHILE IT HAS SHOTS.',
   },
   {
+    id: 'sword',
+    group: 'WEAPON',
+    name: 'SWORD',
+    pickup: 'sword',
+    what: `DUG OUT OF GLINTING ORE. ${SWORD_SWINGS} SWINGS THAT CUT DOWN ANY COMMON MOB IN ONE, EVEN A KEG BEFORE IT BLOWS.`,
+    tip: 'PRESS FIRE WHEN A MOB IS IN REACH TO SWING. OUT OF REACH, THE GUN FIRES AS USUAL.',
+  },
+  {
+    id: 'bombs',
+    group: 'WEAPON',
+    name: 'BOMBS',
+    pickup: 'bombs',
+    what: `DUG OUT OF ORE, ${BOMBS_PER_PICKUP} AT A TIME. A THROWN BOMB BREAKS SOIL, STONE AND BRICK AND BEATS THE MOBS NEAR IT.`,
+    tip: 'THROW WITH B. IT ARCS ABOUT SIX TILES. DO NOT THROW IT AT A WALL YOU ARE STANDING AGAINST.',
+    tipTouch: 'USE THE BOMB BUTTON. IT ARCS ABOUT SIX TILES. DO NOT THROW IT AT A WALL YOU ARE STANDING AGAINST.',
+  },
+  {
     id: 'life',
     group: 'POWER-UP',
     name: 'EXTRA LIFE',
     pickup: 'life',
     what: 'ONE MORE LIFE. ONE IS HIDDEN IN EVERY LEVEL, SO DIG AND LOOK AROUND.',
     tip: `${COINS_PER_LIFE} COINS ALSO EARN A LIFE.`,
+  },
+  {
+    id: 'treasure',
+    group: 'REWARD',
+    name: 'TREASURE',
+    pickup: 'treasure',
+    what: 'BURIED IN THE ROCK OF THE UNDERDEEP, BELOW LEVEL 2. THE COMPASS POINTS TO THE NEAREST AND SAYS HOW FAR.',
+    tip: `EACH IS WORTH ${TREASURE_COINS} COINS, AND FINDING THEM ALL ${TREASURE_ALL_COINS} MORE. DIG WHERE IT SAYS DIG HERE.`,
   },
   {
     id: 'powder',

@@ -10,7 +10,9 @@ import {
   START_HEARTS,
   TNT_SLOT,
   canCraft,
+  nearestTreasure,
   placeSlot,
+  treasureTotal,
   weatherNow,
 } from '../sim/world.ts';
 import type { WeatherKind } from '../sim/weather.ts';
@@ -27,6 +29,8 @@ const HELP_LINES = [
   'BUILD   Q OR RIGHT CLICK',
   'AIM     UP / DOWN, OR THE MOUSE',
   'FIRE    F - FLAME GUN, REFILLS ITSELF',
+  'SWORD   F WITH A MOB IN REACH',
+  'BOMB    B - THROWS ONE',
   'STOMP   LAND ON A MOB',
   'TUBE    DOWN',
   'BLOCK   1-5 CHOOSE, T NEXT',
@@ -56,6 +60,7 @@ function touchHint(text: string): string {
     .replace('HOLD E: MINE', 'HOLD THE MINE BUTTON')
     .replace('DOWN + Q:', 'DOWN + BUILD:')
     .replace('C: CRAFT.', 'CRAFT:')
+    .replace('B: THROW A BOMB.', 'BOMB BUTTON: THROW ONE.')
     .replace('DOWN: ENTER', 'PRESS DOWN: ENTER');
 }
 
@@ -94,6 +99,14 @@ export class HudScene extends Phaser.Scene {
   private slotCounts: PixelText[] = [];
   private powderIcon!: Phaser.GameObjects.Image;
   private arrowsIcon!: Phaser.GameObjects.Image;
+  /** Sword swings left and bombs held, shown only while there are some. */
+  private swordIcon!: Phaser.GameObjects.Image;
+  private bombIcon!: Phaser.GameObjects.Image;
+  private sword!: PixelText;
+  private bombs!: PixelText;
+  /** The treasure compass: how many found, and how far the next one is. */
+  private hunt!: PixelText;
+  private huntFar!: PixelText;
   private powder!: PixelText;
   private quiver!: PixelText;
   private score!: PixelText;
@@ -144,6 +157,12 @@ export class HudScene extends Phaser.Scene {
     this.arrowsIcon = this.add.image(0, 0, 'pickup', 'arrows').setOrigin(0, 0);
     this.powder = new PixelText(this, '0');
     this.quiver = new PixelText(this, '0');
+    this.swordIcon = this.add.image(0, 0, 'pickup', 'sword').setOrigin(0, 0);
+    this.bombIcon = this.add.image(0, 0, 'pickup', 'bombs').setOrigin(0, 0);
+    this.sword = new PixelText(this, '0');
+    this.bombs = new PixelText(this, '0');
+    this.hunt = new PixelText(this, '', '#ffe066');
+    this.huntFar = new PixelText(this, '', '#f4f7ff');
     this.score = new PixelText(this, 'SCORE 0');
     this.clock = new PixelText(this, 'TIME 0');
     this.sky = new PixelText(this, '', '#cfe0ff');
@@ -174,6 +193,10 @@ export class HudScene extends Phaser.Scene {
       this.score,
       this.clock,
       this.sky,
+      this.sword,
+      this.bombs,
+      this.hunt,
+      this.huntFar,
       this.craftTitle,
       this.craftHave,
       ...this.slotCounts,
@@ -277,7 +300,15 @@ export class HudScene extends Phaser.Scene {
     this.powder.set(String(w.powder), w.powder > 0 ? '#f4f7ff' : '#6f7896');
     this.quiver.set(String(w.quiver), w.quiver > 0 ? '#f4f7ff' : '#6f7896');
     const slotW = (i: number): number => 10 + this.slotCounts[i]!.width + 3;
-    const row2 = [0, 1, 2, 3, 4].reduce((sum, i) => sum + slotW(i), 0) + 6 + 10 + this.powder.width + 4 + 10 + this.quiver.width + 4;
+    this.sword.set(String(w.sword));
+    this.bombs.set(String(w.grenades));
+    const hasSword = w.sword > 0;
+    const hasBombs = w.grenades > 0;
+    const row2 =
+      [0, 1, 2, 3, 4].reduce((sum, i) => sum + slotW(i), 0) +
+      6 + 10 + this.powder.width + 4 + 10 + this.quiver.width + 4 +
+      (hasSword ? 10 + this.sword.width + 4 : 0) +
+      (hasBombs ? 10 + this.bombs.width + 4 : 0);
     const cs = fit(Math.max(row1, row2) + 8, s);
     const rowH = TEXT_HEIGHT + 5;
     g.fillStyle(0x0b1020, 0.55);
@@ -343,6 +374,16 @@ export class HudScene extends Phaser.Scene {
     x += (10 + this.powder.width + 4) * cs;
     this.arrowsIcon.setPosition(x, y2).setScale(half);
     this.quiver.image.setPosition(x + 10 * cs, y2).setScale(cs);
+    x += (10 + this.quiver.width + 4) * cs;
+    // The sword and the bombs take their place in the row only while held.
+    this.swordIcon.setVisible(hasSword).setPosition(x, y2).setScale(half);
+    this.sword.image.setVisible(hasSword).setPosition(x + 10 * cs, y2).setScale(cs);
+    if (hasSword) x += (10 + this.sword.width + 4) * cs;
+    this.bombIcon.setVisible(hasBombs).setPosition(x, y2).setScale(half);
+    this.bombs.image.setVisible(hasBombs).setPosition(x + 10 * cs, y2).setScale(cs);
+    if (hasBombs) x += (10 + this.bombs.width + 4) * cs;
+    // Whichever row runs further right decides where the score block can go.
+    const leftEnd = Math.max(row1End, x);
     x = row1End;
     const countersBottom = m + (rowH * 2 + 2) * cs;
 
@@ -356,7 +397,7 @@ export class HudScene extends Phaser.Scene {
     this.sky.set(skyOn ? WEATHER_NAME[weather.kind] : '');
     const rightRows = skyOn ? 3 : 2;
     const rightW = Math.max(this.score.width, this.clock.width, this.sky.width);
-    const showRight = W - m - rightW * s > row1End + 4 * s;
+    const showRight = W - m - rightW * s > leftEnd + 4 * s;
     const rs = showRight ? s : fit(rightW + 8, s);
     // If the screen is too narrow for both, the score and clock move below the counters.
     const rightY = showRight ? m : countersBottom + 2 * s;
@@ -365,6 +406,37 @@ export class HudScene extends Phaser.Scene {
     this.sky.image.setPosition(W - m - this.sky.width * rs, rightY + rowH * 2 * rs).setScale(rs).setVisible(skyOn);
     g.fillStyle(0x0b1020, 0.55);
     g.fillRoundedRect(W - m - (rightW + 3) * rs, rightY - 3 * rs, (rightW + 6) * rs, (rowH * rightRows + 4) * rs, 3 * rs);
+
+    // ---- The treasure compass, under that block: shown wherever there is
+    // treasure left to find. An arrow points to the nearest, with how far.
+    const near = w.mode === 'play' || w.mode === 'pipe' ? nearestTreasure(w) : null;
+    this.hunt.image.setVisible(near !== null);
+    this.huntFar.image.setVisible(near !== null);
+    if (near) {
+      const close = near.tiles < 1.8;
+      this.hunt.set(`TREASURE ${w.treasure}/${treasureTotal(w)}`);
+      this.huntFar.set(close ? (near.buried ? 'DIG HERE' : 'HERE') : String(Math.round(near.tiles)), close ? '#8df5b5' : '#f4f7ff');
+      const arrow = close ? 0 : 12;
+      const wide = this.hunt.width + 6 + arrow + this.huntFar.width;
+      const hy = rightY + (rowH * rightRows + 6) * rs;
+      const hx = W - m - wide * rs;
+      g.fillStyle(0x0b1020, 0.55);
+      g.fillRoundedRect(hx - 3 * rs, hy - 3 * rs, (wide + 6) * rs, (rowH + 3) * rs, 3 * rs);
+      this.hunt.image.setPosition(hx, hy).setScale(rs);
+      this.huntFar.image.setPosition(hx + (this.hunt.width + 6 + arrow) * rs, hy).setScale(rs);
+      if (!close) {
+        // A small arrowhead turned toward the treasure.
+        const ax = hx + (this.hunt.width + 6 + 5) * rs;
+        const ay = hy + (TEXT_HEIGHT / 2 - 1) * rs;
+        const angle = Math.atan2(near.dy, near.dx);
+        const tip = (len: number, turn: number): [number, number] => [ax + Math.cos(angle + turn) * len * rs, ay + Math.sin(angle + turn) * len * rs];
+        const [x1, y1] = tip(5, 0);
+        const [x2, y2b] = tip(4, 2.5);
+        const [x3, y3] = tip(4, -2.5);
+        g.fillStyle(0xffe066, 1);
+        g.fillTriangle(x1, y1, x2, y2b, x3, y3);
+      }
+    }
 
     // ---- Key reminder, bottom right, out of the way of everything else.
     const tipX = W - m - this.helpTip.width * s;

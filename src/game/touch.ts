@@ -26,6 +26,7 @@ const RIGHT_PAD: ButtonDef[] = [
   { label: 'FIRE', code: 'KeyF', style: 'right:148px;bottom:30px' },
   { label: 'ITEM', code: 'KeyT', style: 'right:72px;bottom:124px' },
   { label: 'CRAFT', code: 'KeyC', style: 'right:134px;bottom:92px' },
+  { label: 'BOMB', code: 'KeyB', style: 'right:194px;bottom:92px' },
 ];
 
 const CSS = `

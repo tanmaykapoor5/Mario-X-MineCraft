@@ -29,7 +29,7 @@ To run it on your own computer instead:
 **Installation**
 
 ```bash
-git clone https://github.com/tanmaykapoor5/NY_THE_EXCHANGES-.git
+git clone https://github.com/tanmaykapoor5/Mario-X-MineCraft.git
 ```
 
 ```bash

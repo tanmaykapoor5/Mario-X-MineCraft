@@ -33,7 +33,7 @@ git clone https://github.com/tanmaykapoor5/Mario-X-MineCraft.git
 ```
 
 ```bash
-cd NY_THE_EXCHANGES-
+cd Mario-X-MineCraft-
 ```
 
 ```bash
